@@ -1,7 +1,10 @@
 pub mod auth;
+pub mod docker;
 pub mod files;
 pub mod firewall;
+pub mod guide;
 pub mod logs;
 pub mod monitor;
 pub mod process;
 pub mod stats;
+pub mod tasks;

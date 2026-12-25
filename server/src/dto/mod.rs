@@ -1,4 +1,5 @@
 mod auth;
+mod docker;
 mod firewall;
 mod files;
 mod history;
@@ -7,6 +8,7 @@ mod overview;
 mod process;
 
 pub use auth::*;
+pub use docker::*;
 pub use firewall::*;
 pub use files::*;
 pub use history::*;

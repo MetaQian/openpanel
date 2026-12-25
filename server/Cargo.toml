@@ -27,6 +27,8 @@ anyhow = "1"
 toml = "0.8"
 dirs = "6"
 libc = "0.2"
+bollard = { version = "0.22", default-features = false, features = ["pipe"] }
+futures-util = "0.3"
 
 [profile.release]
 strip = true

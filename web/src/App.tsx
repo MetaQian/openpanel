@@ -8,6 +8,11 @@ import FilesPage from './pages/files';
 import ProcessPage from './pages/process';
 import FirewallPage from './pages/firewall';
 import LogPage from './pages/log';
+import ContainerOverviewPage from './pages/container/overview';
+import ContainersPage from './pages/container/containers';
+import ImagesPage from './pages/container/images';
+import NetworksPage from './pages/container/networks';
+import VolumesPage from './pages/container/volumes';
 import ResolvedPage from './pages/placeholder';
 import { useAuthStore } from './stores/auth';
 
@@ -55,6 +60,11 @@ export default function App() {
         <Route path="host/process" element={<ProcessPage />} />
         <Route path="host/firewall" element={<FirewallPage />} />
         <Route path="log" element={<LogPage />} />
+        <Route path="container/overview" element={<ContainerOverviewPage />} />
+        <Route path="container/containers" element={<ContainersPage />} />
+        <Route path="container/images" element={<ImagesPage />} />
+        <Route path="container/networks" element={<NetworksPage />} />
+        <Route path="container/volumes" element={<VolumesPage />} />
         <Route path="*" element={<ResolvedPage />} />
       </Route>
     </Routes>

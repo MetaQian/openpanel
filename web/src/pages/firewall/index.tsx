@@ -18,12 +18,14 @@ import type { TableProps } from 'antd';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { firewallApi } from '../../api/firewall';
 import type { FirewallRule } from '../../api/types';
+import InstallGuide from '../../components/InstallGuide';
 
 export default function FirewallPage() {
   const [manager, setManager] = useState('');
   const [active, setActive] = useState(false);
   const [rules, setRules] = useState<FirewallRule[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [port, setPort] = useState<number | null>(null);
   const [proto, setProto] = useState('tcp');
   const [comment, setComment] = useState('');
@@ -36,8 +38,10 @@ export default function FirewallPage() {
       setManager(res.manager);
       setActive(res.active);
       setRules(res.rules);
+      setLoaded(true);
     } catch {
       // 已提示
+      setLoaded(true);
     } finally {
       setLoading(false);
     }
@@ -140,13 +144,10 @@ export default function FirewallPage() {
       </div>
 
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        {!manager ? (
-          <Alert
-            type="warning"
-            showIcon
-            message="未检测到防火墙管理工具"
-            description="当前系统未安装 ufw 或 firewalld，无法在此管理防火墙。"
-          />
+        {!manager && !loaded ? (
+          <Alert type="info" showIcon message="正在检测防火墙..." />
+        ) : !manager ? (
+          <InstallGuide module="firewall" onDone={() => void load()} />
         ) : (
           <Card size="small">
             <Space size="middle" wrap>

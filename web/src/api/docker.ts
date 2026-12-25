@@ -1,0 +1,29 @@
+import { api } from './client';
+import type {
+  ContainerDto,
+  DockerStatus,
+  ImageDto,
+  NetworkDto,
+  VolumeDto,
+} from './types';
+
+export const dockerApi = {
+  status: () => api.get<DockerStatus>('/docker/status'),
+  containers: (keyword?: string) => {
+    const query = keyword ? `?keyword=${encodeURIComponent(keyword)}` : '';
+    return api.get<ContainerDto[]>(`/docker/containers${query}`);
+  },
+  action: (id: string, action: string, force = false) =>
+    api.post<void>(`/docker/containers/${id}/action`, { action, force }),
+  logs: (id: string, tail = 200) =>
+    api.get<{ logs: string }>(`/docker/containers/${id}/logs?tail=${tail}`),
+  images: () => api.get<ImageDto[]>('/docker/images'),
+  pull: (reference: string) => api.post<{ taskId: string }>('/docker/images/pull', { reference }),
+  imageDelete: (id: string, force = false) =>
+    api.post<void>(`/docker/images/${id}/delete`, { force }),
+  networks: () => api.get<NetworkDto[]>('/docker/networks'),
+  volumes: () => api.get<VolumeDto[]>('/docker/volumes'),
+  volumeCreate: (name: string) => api.post<void>('/docker/volumes', { name }),
+  volumeDelete: (name: string, force = false) =>
+    api.post<void>(`/docker/volumes/${name}/delete`, { force }),
+};

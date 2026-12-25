@@ -7,7 +7,9 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 pub mod auth;
+pub mod docker;
 pub mod firewall;
+pub mod guide;
 pub mod logs;
 pub mod process;
 pub mod files;
@@ -63,6 +65,23 @@ pub fn router(state: AppState) -> Router {
                 .route("/rules/delete", post(firewall::delete_rule))
                 .route("/active", post(firewall::set_active)),
         )
+        .nest(
+            "/docker",
+            Router::new()
+                .route("/status", get(docker::status))
+                .route("/containers", get(docker::containers))
+                .route("/containers/{id}/action", post(docker::action))
+                .route("/containers/{id}/logs", get(docker::logs))
+                .route("/images", get(docker::images))
+                .route("/images/pull", post(docker::pull))
+                .route("/images/{id}/delete", post(docker::image_delete))
+                .route("/networks", get(docker::networks))
+                .route("/volumes", get(docker::volumes).post(docker::volume_create))
+                .route("/volumes/{name}/delete", post(docker::volume_delete)),
+        )
+        .route("/guide", get(guide::info))
+        .route("/guide/install", post(guide::install))
+        .route("/tasks/{id}", get(guide::task))
         .route(
             "/health",
             get(|| async {

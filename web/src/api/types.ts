@@ -201,3 +201,62 @@ export interface FirewallStatus {
   active: boolean;
   rules: FirewallRule[];
 }
+
+/** Docker 可用性总览 */
+export interface DockerStatus {
+  available: boolean;
+  version: string;
+  os: string;
+  arch: string;
+  containersTotal: number;
+  containersRunning: number;
+  imagesCount: number;
+  networksCount: number;
+  volumesCount: number;
+}
+
+export interface ContainerDto {
+  id: string;
+  names: string[];
+  image: string;
+  state: string;
+  status: string;
+  created: string;
+}
+
+export interface ImageDto {
+  id: string;
+  repoTags: string[];
+  size: number;
+  created: string;
+}
+
+export interface NetworkDto {
+  name: string;
+  id: string;
+  driver: string;
+  scope: string;
+}
+
+export interface VolumeDto {
+  name: string;
+  driver: string;
+  mountpoint: string;
+}
+
+/** 依赖安装引导 */
+export interface GuideInfo {
+  module: string;
+  available: boolean;
+  packageManager: string | null;
+  commands: string[];
+  note: string | null;
+}
+
+/** 异步任务（安装 / 镜像拉取） */
+export interface TaskState {
+  id: string;
+  status: string;
+  lines: string[];
+  createdAt: string;
+}
