@@ -33,6 +33,9 @@ async fn main() -> anyhow::Result<()> {
         state.config.data_dir.clone(),
     );
 
+    // 计划任务调度循环
+    service::cron::spawn(state.db.clone());
+
     let addr = format!("{}:{}", state.config.host, state.config.port);
     let app = api::router(state).layer(CorsLayer::permissive());
 

@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod archive;
 pub mod compose;
+pub mod cron;
 pub mod docker;
 pub mod files;
 pub mod firewall;

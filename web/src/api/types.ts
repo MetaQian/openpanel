@@ -362,3 +362,25 @@ export interface NginxCert {
   name: string;
   createdAt: string;
 }
+
+/** 计划任务 */
+export interface CronJob {
+  id: number;
+  name: string;
+  command: string;
+  schedule: string;
+  enabled: boolean;
+  lastRunAt: string | null;
+  lastStatus: string | null;
+  createdAt: string;
+}
+
+export interface CronExecution {
+  id: number;
+  jobId: number;
+  startedAt: string;
+  finishedAt: string | null;
+  exitCode: number | null;
+  status: string;
+  outputHead: string | null;
+}

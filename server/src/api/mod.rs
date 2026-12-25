@@ -8,6 +8,7 @@ use crate::state::AppState;
 
 pub mod auth;
 pub mod compose;
+pub mod cron;
 pub mod docker;
 pub mod firewall;
 pub mod guide;
@@ -79,6 +80,15 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/nginx/certs", get(nginx::list_certs).post(nginx::create_cert))
         .route("/nginx/certs/{id}", axum::routing::delete(nginx::delete_cert))
+        .route("/cron/jobs", get(cron::list).post(cron::create))
+        .route(
+            "/cron/jobs/{id}",
+            axum::routing::delete(cron::remove).put(cron::update),
+        )
+        .route("/cron/jobs/{id}/toggle", post(cron::toggle))
+        .route("/cron/jobs/{id}/run", post(cron::run))
+        .route("/cron/jobs/{id}/executions", get(cron::executions))
+        .route("/cron/executions/{id}", get(cron::execution_detail))
         .route(
             "/compose/projects",
             get(compose::list).post(compose::save),

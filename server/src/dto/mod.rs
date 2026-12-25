@@ -1,5 +1,6 @@
 mod auth;
 mod compose;
+mod cron;
 mod docker;
 mod firewall;
 mod files;
@@ -12,6 +13,7 @@ mod system;
 
 pub use auth::*;
 pub use compose::*;
+pub use cron::*;
 pub use docker::*;
 pub use firewall::*;
 pub use files::*;

@@ -29,6 +29,7 @@ dirs = "6"
 libc = "0.2"
 bollard = { version = "0.22", default-features = false, features = ["pipe"] }
 futures-util = "0.3"
+cron = "0.17"
 
 [profile.release]
 strip = true
