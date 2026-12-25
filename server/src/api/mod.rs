@@ -7,6 +7,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 pub mod auth;
+pub mod compose;
 pub mod docker;
 pub mod firewall;
 pub mod guide;
@@ -66,6 +67,17 @@ pub fn router(state: AppState) -> Router {
         .route("/ssh/sessions", get(ssh::sessions))
         .route("/ssh/logins", get(ssh::logins))
         .route("/ssh/restart", post(ssh::restart))
+        .route(
+            "/compose/projects",
+            get(compose::list).post(compose::save),
+        )
+        .route(
+            "/compose/projects/{name}/file",
+            get(compose::read_file).post(compose::update_file),
+        )
+        .route("/compose/projects/{name}/action", post(compose::action))
+        .route("/compose/projects/{name}/logs", get(compose::logs))
+        .route("/compose/projects/{name}", axum::routing::delete(compose::remove))
         .nest(
             "/process",
             Router::new()

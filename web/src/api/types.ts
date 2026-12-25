@@ -321,3 +321,12 @@ export interface TrashEntry {
   size: number;
   trashedAt: string;
 }
+
+/** Compose 编排项目 */
+export interface ComposeProject {
+  name: string;
+  status: string;
+  running: number;
+  dir: string;
+  fileExists: boolean;
+}

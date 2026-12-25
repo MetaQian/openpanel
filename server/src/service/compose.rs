@@ -1,0 +1,235 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::dto::ComposeProject;
+use crate::error::{AppError, AppResult};
+use crate::service::system::run;
+use crate::service::tasks::TaskStore;
+
+fn sanitize_name(name: &str) -> AppResult<String> {
+    let ok = !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if ok {
+        Ok(name.into())
+    } else {
+        Err(AppError::BadRequest(
+            "编排名称仅支持字母、数字、- 与 _（不超过 64 位）".into(),
+        ))
+    }
+}
+
+fn project_dir(data_dir: &Path, name: &str) -> AppResult<PathBuf> {
+    let name = sanitize_name(name)?;
+    Ok(data_dir.join("compose").join(name))
+}
+
+fn compose_file(dir: &Path) -> PathBuf {
+    dir.join("docker-compose.yml")
+}
+
+/// 项目列表：本地目录 + `docker compose ls` 运行状态
+pub async fn list(data_dir: &Path) -> AppResult<Vec<ComposeProject>> {
+    let root = data_dir.join("compose");
+    let mut names: Vec<String> = Vec::new();
+    if let Ok(mut rd) = tokio::fs::read_dir(&root).await {
+        while let Some(ent) = rd.next_entry().await? {
+            if ent.path().is_dir() {
+                names.push(ent.file_name().to_string_lossy().into_owned());
+            }
+        }
+    }
+    names.sort();
+
+    let ls_text = run("docker", &["compose", "ls", "--format", "json", "--all"])
+        .await
+        .unwrap_or_else(|_| "[]".into());
+    let mut runtime: Vec<(String, String, u32)> = Vec::new();
+    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&ls_text) {
+        if let Some(arr) = parsed.as_array() {
+            for item in arr {
+                runtime.push((
+                    item["Name"].as_str().unwrap_or_default().to_string(),
+                    item["Status"].as_str().unwrap_or_default().to_string(),
+                    item["Running"].as_u64().unwrap_or(0) as u32,
+                ));
+            }
+        }
+    }
+
+    let mut projects = Vec::new();
+    for name in names {
+        let dir = root.join(&name);
+        // 无编排文件的空目录不算项目
+        if !compose_file(&dir).is_file() {
+            continue;
+        }
+        // compose ls 的 Status 形如 "running(1)"，拆出基础状态与运行数
+        let (status, running) = match runtime.iter().find(|(n, _, _)| *n == name) {
+            Some((_, s, r)) => {
+                let (base, paren) = match s.split_once('(') {
+                    Some((b, rest)) => (
+                        b.trim().to_string(),
+                        rest.trim_end_matches(')').parse::<u32>().ok(),
+                    ),
+                    None => (s.trim().to_string(), None),
+                };
+                (base, paren.unwrap_or(*r))
+            }
+            None => ("stopped".to_string(), 0),
+        };
+        projects.push(ComposeProject {
+            name: name.clone(),
+            status,
+            running,
+            dir: dir.to_string_lossy().into_owned(),
+            file_exists: true,
+        });
+    }
+    Ok(projects)
+}
+
+/// 保存 YAML 并校验（docker compose config -q），失败回滚
+pub async fn save_file(data_dir: &Path, name: &str, content: &str) -> AppResult<()> {
+    let dir = project_dir(data_dir, name)?;
+    if content.trim().is_empty() {
+        return Err(AppError::BadRequest("编排内容不能为空".into()));
+    }
+    tokio::fs::create_dir_all(&dir).await?;
+    let file = compose_file(&dir);
+    tokio::fs::write(&file, content).await?;
+
+    let out = tokio::process::Command::new("docker")
+        .args([
+            "compose",
+            "-f",
+            &file.to_string_lossy(),
+            "config",
+            "-q",
+        ])
+        .output()
+        .await
+        .map_err(|e| AppError::BadRequest(format!("执行 docker compose 失败: {e}")))?;
+    if !out.status.success() {
+        let _ = tokio::fs::remove_file(&file).await;
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(AppError::BadRequest(if err.is_empty() {
+            "编排文件校验失败".into()
+        } else {
+            err
+        }));
+    }
+    Ok(())
+}
+
+pub async fn read_file(data_dir: &Path, name: &str) -> AppResult<String> {
+    let dir = project_dir(data_dir, name)?;
+    Ok(tokio::fs::read_to_string(compose_file(&dir))
+        .await
+        .unwrap_or_default())
+}
+
+/// up / down / restart：后台任务执行，输出写入任务日志
+pub fn action(
+    data_dir: &Path,
+    tasks: &Arc<TaskStore>,
+    name: &str,
+    action: &str,
+) -> AppResult<String> {
+    let dir = project_dir(data_dir, name)?;
+    let file = compose_file(&dir);
+    if !file.is_file() {
+        return Err(AppError::BadRequest("编排文件不存在".into()));
+    }
+    let sub = match action {
+        "up" | "down" | "restart" => action,
+        other => return Err(AppError::BadRequest(format!("不支持的操作: {other}"))),
+    };
+    let file_str = file.to_string_lossy().into_owned();
+    let args: Vec<String> = if sub == "up" {
+        vec![
+            "compose".into(),
+            "-f".into(),
+            file_str,
+            "up".into(),
+            "-d".into(),
+        ]
+    } else {
+        vec!["compose".into(), "-f".into(), file_str, sub.into()]
+    };
+
+    let task_id = tasks.create(&format!("compose-{sub}"));
+    let store = tasks.clone();
+    let id = task_id.clone();
+    tokio::spawn(async move {
+        store.push(&id, format!("$ docker {}", args.join(" ")));
+        match tokio::process::Command::new("docker").args(&args).output().await {
+            Ok(out) => {
+                let bytes = if out.stderr.is_empty() { &out.stdout } else { &out.stderr };
+                let text = String::from_utf8_lossy(bytes);
+                for line in text.lines().take(200) {
+                    store.push(&id, line.to_string());
+                }
+                store.set_status(&id, if out.status.success() { "success" } else { "failed" });
+            }
+            Err(e) => {
+                store.push(&id, format!("执行失败: {e}"));
+                store.set_status(&id, "failed");
+            }
+        }
+    });
+    Ok(task_id)
+}
+
+pub async fn logs(data_dir: &Path, name: &str, tail: &str) -> AppResult<String> {
+    let dir = project_dir(data_dir, name)?;
+    let file = compose_file(&dir);
+    if !file.is_file() {
+        return Err(AppError::BadRequest("编排文件不存在".into()));
+    }
+    let tail = if tail.parse::<u32>().is_ok() {
+        tail.to_string()
+    } else {
+        "100".into()
+    };
+    let file_str = file.to_string_lossy().into_owned();
+    let out = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::process::Command::new("docker")
+            .args([
+                "compose",
+                "-f",
+                &file_str,
+                "logs",
+                "--tail",
+                &tail,
+                "--no-color",
+            ])
+            .output(),
+    )
+    .await
+    .map_err(|_| AppError::BadRequest("读取日志超时".into()))?
+    .map_err(|e| AppError::BadRequest(format!("执行 docker compose 失败: {e}")))?;
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    Ok(text.chars().take(200_000).collect())
+}
+
+/// 删除项目：先 down 再移除目录
+pub async fn remove(data_dir: &Path, name: &str) -> AppResult<()> {
+    let dir = project_dir(data_dir, name)?;
+    let file = compose_file(&dir);
+    if file.is_file() {
+        let _ = tokio::process::Command::new("docker")
+            .args(["compose", "-f", &file.to_string_lossy(), "down"])
+            .output()
+            .await;
+    }
+    if dir.exists() {
+        tokio::fs::remove_dir_all(&dir).await?;
+    }
+    Ok(())
+}
