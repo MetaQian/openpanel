@@ -209,6 +209,30 @@ export interface HostEntry {
   hostnames: string;
 }
 
+/** 应用商店 */
+export interface AppParam {
+  key: string;
+  label: string;
+  kind: string;
+  default: string | null;
+  required: boolean;
+}
+
+export interface AppMeta {
+  key: string;
+  name: string;
+  description: string;
+  category: string;
+  params: AppParam[];
+}
+
+export interface AppInstall {
+  id: number;
+  appKey: string;
+  name: string;
+  createdAt: string;
+}
+
 /** 防火墙规则 */
 export interface FirewallRule {
   port: string;

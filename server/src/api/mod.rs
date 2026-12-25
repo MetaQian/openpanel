@@ -7,6 +7,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 pub mod auth;
+pub mod appstore;
 pub mod compose;
 pub mod cron;
 pub mod docker;
@@ -111,6 +112,10 @@ pub fn router(state: AppState) -> Router {
         .route("/logs", get(logs::list))
         .route("/logs/website", get(logs::website))
         .route("/logs/system", get(logs::system))
+        .route("/apps/catalog", get(appstore::catalog))
+        .route("/apps/installed", get(appstore::installed))
+        .route("/apps/install", post(appstore::install))
+        .route("/apps/uninstall", post(appstore::uninstall))
         .route("/toolbox/cache", get(toolbox::cache_preview))
         .route("/toolbox/cache/clean", post(toolbox::cache_clean))
         .route(

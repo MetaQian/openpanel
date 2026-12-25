@@ -1,0 +1,255 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Button,
+  Card,
+  Col,
+  Empty,
+  Input,
+  Modal,
+  Popconfirm,
+  Row,
+  Space,
+  Table,
+  Tabs,
+  Tag,
+  Typography,
+  message,
+} from 'antd';
+import type { TableProps } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
+import dayjs from 'dayjs';
+import { appstoreApi } from '../../api/appstore';
+import type { AppInstall, AppMeta } from '../../api/types';
+
+function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
+  const [apps, setApps] = useState<AppMeta[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [installTarget, setInstallTarget] = useState<AppMeta | null>(null);
+  const [instanceName, setInstanceName] = useState('');
+  const [params, setParams] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setApps(await appstoreApi.catalog());
+    } catch {
+      // 已提示
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const openInstall = (app: AppMeta) => {
+    setInstallTarget(app);
+    setInstanceName(app.key);
+    const initial: Record<string, string> = {};
+    app.params.forEach((p) => {
+      initial[p.key] = p.default ?? '';
+    });
+    setParams(initial);
+  };
+
+  const submit = async () => {
+    if (!installTarget) return;
+    setSubmitting(true);
+    try {
+      await appstoreApi.install({
+        key: installTarget.key,
+        name: instanceName.trim(),
+        params,
+      });
+      message.success('安装任务已提交，可在「容器 → 编排」查看进度');
+      setInstallTarget(null);
+      onInstalled();
+    } catch {
+      // 已提示
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div>
+      <Space style={{ marginBottom: 12 }}>
+        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+          刷新
+        </Button>
+      </Space>
+      <Row gutter={[16, 16]}>
+        {apps.map((app) => (
+          <Col xs={24} sm={12} xl={8} key={app.key}>
+            <Card
+              size="small"
+              title={
+                <Space>
+                  <span>{app.name}</span>
+                  <Tag color="blue">{app.category}</Tag>
+                </Space>
+              }
+              extra={
+                <Button type="primary" size="small" onClick={() => openInstall(app)}>
+                  安装
+                </Button>
+              }
+            >
+              <Typography.Text type="secondary">{app.description}</Typography.Text>
+            </Card>
+          </Col>
+        ))}
+        {!apps.length && !loading && <Empty description="暂无应用" />}
+      </Row>
+
+      <Modal
+        title={`安装 ${installTarget?.name ?? ''}`}
+        open={installTarget !== null}
+        onOk={() => void submit()}
+        onCancel={() => setInstallTarget(null)}
+        okText="安装"
+        cancelText="取消"
+        confirmLoading={submitting}
+        destroyOnHidden
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <div>
+            <Typography.Text type="secondary">实例名称</Typography.Text>
+            <Input
+              value={instanceName}
+              onChange={(e) => setInstanceName(e.target.value)}
+              style={{ marginTop: 4 }}
+              placeholder="小写字母、数字、-"
+            />
+          </div>
+          {installTarget?.params.map((p) => (
+            <div key={p.key}>
+              <Typography.Text type="secondary">
+                {p.label}
+                {p.required ? ' *' : ''}
+              </Typography.Text>
+              {p.kind === 'password' ? (
+                <Input.Password
+                  value={params[p.key] ?? ''}
+                  onChange={(e) => setParams({ ...params, [p.key]: e.target.value })}
+                  placeholder={p.default ?? ''}
+                  style={{ marginTop: 4 }}
+                />
+              ) : (
+                <Input
+                  value={params[p.key] ?? ''}
+                  onChange={(e) => setParams({ ...params, [p.key]: e.target.value })}
+                  placeholder={p.default ?? ''}
+                  style={{ marginTop: 4 }}
+                />
+              )}
+            </div>
+          ))}
+        </Space>
+      </Modal>
+    </div>
+  );
+}
+
+function InstalledTab() {
+  const [items, setItems] = useState<AppInstall[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setItems(await appstoreApi.installed());
+    } catch {
+      // 已提示
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const uninstall = async (id: number) => {
+    try {
+      await appstoreApi.uninstall(id);
+      message.success('已卸载');
+      void load();
+    } catch {
+      // 已提示
+    }
+  };
+
+  const columns: TableProps<AppInstall>['columns'] = [
+    { title: '应用', dataIndex: 'appKey', width: 140 },
+    { title: '实例名称', dataIndex: 'name', width: 180 },
+    {
+      title: '安装时间',
+      dataIndex: 'createdAt',
+      render: (v: string) => dayjs(v).format('YYYY-MM-DD HH:mm:ss'),
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 90,
+      render: (_, row) => (
+        <Popconfirm
+          title={`卸载 ${row.name}？将停止并删除其编排与容器。`}
+          onConfirm={() => void uninstall(row.id)}
+          okText="卸载"
+          okButtonProps={{ danger: true }}
+          cancelText="取消"
+        >
+          <Button type="link" size="small" danger>
+            卸载
+          </Button>
+        </Popconfirm>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <Space style={{ marginBottom: 12 }}>
+        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+          刷新
+        </Button>
+      </Space>
+      <Table<AppInstall>
+        rowKey="id"
+        size="middle"
+        loading={loading}
+        columns={columns}
+        dataSource={items}
+        pagination={false}
+      />
+    </div>
+  );
+}
+
+export default function AppStorePage() {
+  const [tab, setTab] = useState('catalog');
+  return (
+    <div>
+      <div className="page-header">
+        <Typography.Title level={4} style={{ margin: 0 }}>
+          应用商店
+        </Typography.Title>
+      </div>
+      <Tabs
+        activeKey={tab}
+        onChange={setTab}
+        items={[
+          {
+            key: 'catalog',
+            label: '应用目录',
+            children: <CatalogTab onInstalled={() => setTab('installed')} />,
+          },
+          { key: 'installed', label: '已安装', children: <InstalledTab /> },
+        ]}
+      />
+    </div>
+  );
+}

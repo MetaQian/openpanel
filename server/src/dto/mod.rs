@@ -1,3 +1,4 @@
+mod appstore;
 mod auth;
 mod compose;
 mod cron;
@@ -12,6 +13,7 @@ mod process;
 mod system;
 mod toolbox;
 
+pub use appstore::*;
 pub use auth::*;
 pub use compose::*;
 pub use cron::*;

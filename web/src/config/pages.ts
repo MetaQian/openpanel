@@ -11,5 +11,4 @@ export const pageMeta: Record<string, PageMeta> = {
   '/database/postgresql': { title: 'PostgreSQL 管理', desc: '数据库、账号、备份与性能管理' },
   '/database/redis': { title: 'Redis 管理', desc: '实例状态、参数与持久化管理' },
   '/database/mongodb': { title: 'MongoDB 管理', desc: '数据库、账号与备份管理' },
-  '/appstore': { title: '应用商店', desc: '一键安装常用开源应用与服务' },
 };

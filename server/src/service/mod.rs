@@ -1,3 +1,4 @@
+pub mod appstore;
 pub mod auth;
 pub mod archive;
 pub mod compose;
