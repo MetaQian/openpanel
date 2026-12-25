@@ -4,7 +4,6 @@ import {
   Collapse,
   Drawer,
   Input,
-  Modal,
   Popconfirm,
   Radio,
   Select,
@@ -616,17 +615,22 @@ export default function SitesPage() {
         pagination={false}
       />
 
-      <Modal
+      <Drawer
         title="新建网站"
+        width={720}
         open={createOpen}
-        onOk={() => void create()}
-        onCancel={() => setCreateOpen(false)}
-        okText="创建"
-        cancelText="取消"
-        confirmLoading={submitting}
+        onClose={() => setCreateOpen(false)}
         destroyOnHidden
+        footer={
+          <Space style={{ float: 'right' }}>
+            <Button onClick={() => setCreateOpen(false)}>取消</Button>
+            <Button type="primary" loading={submitting} onClick={() => void create()}>
+              创建
+            </Button>
+          </Space>
+        }
       >
-        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Space direction="vertical" size={16} style={{ width: '100%' }}>
           <div>
             <Typography.Text type="secondary">网站类型</Typography.Text>
             <div style={{ marginTop: 4 }}>
@@ -726,7 +730,7 @@ export default function SitesPage() {
             />
           </div>
         </Space>
-      </Modal>
+      </Drawer>
 
       <Drawer
         title={`网站设置：${editSite?.name ?? ''}`}
