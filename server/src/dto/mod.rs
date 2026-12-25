@@ -10,6 +10,7 @@ mod nginx;
 mod overview;
 mod process;
 mod system;
+mod toolbox;
 
 pub use auth::*;
 pub use compose::*;
@@ -23,3 +24,4 @@ pub use nginx::*;
 pub use overview::*;
 pub use process::*;
 pub use system::*;
+pub use toolbox::*;

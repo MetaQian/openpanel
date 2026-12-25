@@ -17,6 +17,7 @@ pub mod nginx;
 pub mod process;
 pub mod ssh;
 pub mod system;
+pub mod toolbox;
 pub mod files;
 pub mod dashboard;
 
@@ -110,6 +111,13 @@ pub fn router(state: AppState) -> Router {
         .route("/logs", get(logs::list))
         .route("/logs/website", get(logs::website))
         .route("/logs/system", get(logs::system))
+        .route("/toolbox/cache", get(toolbox::cache_preview))
+        .route("/toolbox/cache/clean", post(toolbox::cache_clean))
+        .route(
+            "/toolbox/hosts",
+            get(toolbox::hosts_list).post(toolbox::hosts_add),
+        )
+        .route("/toolbox/hosts/delete", post(toolbox::hosts_delete))
         .nest(
             "/firewall",
             Router::new()

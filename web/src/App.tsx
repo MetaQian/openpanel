@@ -8,6 +8,7 @@ import FilesPage from './pages/files';
 import ProcessPage from './pages/process';
 import FirewallPage from './pages/firewall';
 import LogPage from './pages/log';
+import ToolboxPage from './pages/toolbox';
 import NetworkPage from './pages/network';
 import DiskPage from './pages/disk';
 import SshPage from './pages/ssh';
@@ -80,6 +81,7 @@ export default function App() {
         <Route path="container/terminal" element={<TerminalPage />} />
         <Route path="website/sites" element={<SitesPage />} />
         <Route path="cronjob" element={<CronJobPage />} />
+        <Route path="toolbox" element={<ToolboxPage />} />
         <Route path="setting" element={<SettingPage />} />
         <Route path="*" element={<ResolvedPage />} />
       </Route>

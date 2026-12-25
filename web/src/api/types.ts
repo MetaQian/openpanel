@@ -186,6 +186,29 @@ export interface LogListResponse {
   pageSize: number;
 }
 
+/** 工具箱 */
+export interface CacheTarget {
+  key: string;
+  label: string;
+  count: number;
+  sizeBytes: number;
+}
+
+export interface CachePreview {
+  items: CacheTarget[];
+}
+
+export interface CacheCleanResult {
+  cleaned: string[];
+  freedBytes: number;
+}
+
+export interface HostEntry {
+  index: number;
+  ip: string;
+  hostnames: string;
+}
+
 /** 防火墙规则 */
 export interface FirewallRule {
   port: string;

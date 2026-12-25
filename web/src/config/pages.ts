@@ -12,5 +12,4 @@ export const pageMeta: Record<string, PageMeta> = {
   '/database/redis': { title: 'Redis 管理', desc: '实例状态、参数与持久化管理' },
   '/database/mongodb': { title: 'MongoDB 管理', desc: '数据库、账号与备份管理' },
   '/appstore': { title: '应用商店', desc: '一键安装常用开源应用与服务' },
-  '/toolbox': { title: '工具箱', desc: '进程守护、病毒扫描、缓存清理等实用工具' },
 };
