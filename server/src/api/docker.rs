@@ -1,13 +1,17 @@
 use axum::extract::{Path, Query, State};
+use axum::extract::ws::WebSocketUpgrade;
+use axum::http::{header, HeaderMap};
+use axum::response::Response;
 use axum::Json;
 
 use crate::dto::{
     ContainerActionRequest, ContainerLogsDto, ContainersQuery, DockerStatus, ImageDto,
     ImageDeleteRequest, LogsQuery, NetworkDto, PullRequest, TaskIdDto, VolumeCreateRequest,
-    VolumeDeleteRequest, VolumeDto,
+    VolumeDeleteRequest, VolumeDto, WsQuery,
 };
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::middleware::auth::AuthUser;
+use crate::service::auth::decode_token;
 use crate::state::AppState;
 
 /// GET /api/v1/docker/status
@@ -101,4 +105,31 @@ pub async fn volume_delete(
 ) -> AppResult<Json<()>> {
     state.docker.remove_volume(&name, req.force).await?;
     Ok(Json(()))
+}
+
+/// GET /api/v1/docker/containers/{id}/ws — 容器终端（WebSocket）
+pub async fn container_ws(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<WsQuery>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> AppResult<Response> {
+    // 认证：Authorization 头或 query token（浏览器 WebSocket 无法自定义头）
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::to_string)
+        .or(q.token)
+        .ok_or(AppError::Unauthenticated)?;
+    let claims = decode_token(&state.jwt_secret, &token)?;
+    tracing::info!(user = %claims.username, container = %id, "打开容器终端");
+    state.docker.ensure_exists(&id).await?;
+
+    let docker = state.docker.client();
+    let cid = id.clone();
+    Ok(ws.on_upgrade(move |socket| async move {
+        crate::service::docker::terminal_bridge(docker, cid, socket).await;
+    }))
 }

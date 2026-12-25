@@ -18,6 +18,7 @@ import ImagesPage from './pages/container/images';
 import NetworksPage from './pages/container/networks';
 import VolumesPage from './pages/container/volumes';
 import ComposePage from './pages/container/compose';
+import TerminalPage from './pages/container/terminal';
 import ResolvedPage from './pages/placeholder';
 import { useAuthStore } from './stores/auth';
 
@@ -74,6 +75,7 @@ export default function App() {
         <Route path="container/networks" element={<NetworksPage />} />
         <Route path="container/volumes" element={<VolumesPage />} />
         <Route path="container/compose" element={<ComposePage />} />
+        <Route path="container/terminal" element={<TerminalPage />} />
         <Route path="setting" element={<SettingPage />} />
         <Route path="*" element={<ResolvedPage />} />
       </Route>

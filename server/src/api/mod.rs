@@ -101,6 +101,7 @@ pub fn router(state: AppState) -> Router {
                 .route("/containers", get(docker::containers))
                 .route("/containers/{id}/action", post(docker::action))
                 .route("/containers/{id}/logs", get(docker::logs))
+                .route("/containers/{id}/ws", get(docker::container_ws))
                 .route("/images", get(docker::images))
                 .route("/images/pull", post(docker::pull))
                 .route("/images/{id}/delete", post(docker::image_delete))

@@ -106,6 +106,13 @@ pub struct ContainersQuery {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct WsQuery {
+    /// WebSocket 握手无法携带自定义头，允许 query 传递令牌
+    #[serde(default)]
+    pub token: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct LogsQuery {
     #[serde(default)]
     pub tail: Option<String>,

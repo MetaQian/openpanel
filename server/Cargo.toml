@@ -6,7 +6,7 @@ description = "OpenPanel 开源服务器管理面板 - 后端服务"
 rust-version = "1.85"
 
 [dependencies]
-axum = { version = "0.8", features = ["multipart"] }
+axum = { version = "0.8", features = ["multipart", "ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "sync", "process"] }
 tower-http = { version = "0.7", features = ["cors", "trace", "fs"] }
 sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "migrate", "chrono"] }

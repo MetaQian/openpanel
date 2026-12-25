@@ -8,6 +8,7 @@ use bollard::query_parameters::{
 use bollard::models::ContainerSummaryStateEnum;
 use bollard::Docker;
 use futures_util::StreamExt;
+use futures_util::SinkExt;
 
 use crate::dto::{ContainerDto, DockerStatus, ImageDto, NetworkDto, VolumeDto};
 use crate::error::{AppError, AppResult};
@@ -368,9 +369,110 @@ impl DockerService {
         }
     }
 
+    /// 容器是否存在且可访问
+    pub async fn ensure_exists(&self, id: &str) -> AppResult<()> {
+        self.ensure_available().await?;
+        self.docker
+            .inspect_container(id, None)
+            .await
+            .map_err(|e| Self::bollard_error(e))?;
+        Ok(())
+    }
+
+    pub fn client(&self) -> Arc<Docker> {
+        self.docker.clone()
+    }
+
     fn bollard_error(e: bollard::errors::Error) -> AppError {
         AppError::BadRequest(format!("Docker 操作失败: {e}"))
     }
+}
+
+/// 容器终端桥接：WebSocket <-> exec 的 stdin/stdout
+pub async fn terminal_bridge(
+    docker: Arc<Docker>,
+    id: String,
+    mut socket: axum::extract::ws::WebSocket,
+) {
+    use axum::extract::ws::Message;
+    use bollard::exec::StartExecOptions;
+    use bollard::models::ExecConfig;
+    use bollard::exec::StartExecResults;
+    use tokio::io::AsyncWriteExt;
+
+    let config = ExecConfig {
+        attach_stdin: Some(true),
+        attach_stdout: Some(true),
+        attach_stderr: Some(true),
+        tty: Some(true),
+        cmd: Some(vec!["/bin/sh".into()]),
+        ..Default::default()
+    };
+    let created = match docker.create_exec(&id, config).await {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = socket
+                .send(Message::Text(format!("创建 exec 失败: {e}\n").into()))
+                .await;
+            let _ = socket.close().await;
+            return;
+        }
+    };
+
+    let (mut output, mut input) = match docker
+        .start_exec(
+            &created.id,
+            Some(StartExecOptions {
+                detach: false,
+                tty: true,
+                ..Default::default()
+            }),
+        )
+        .await
+    {
+        Ok(StartExecResults::Attached { output, input }) => (output, input),
+        Ok(_) => return,
+        Err(e) => {
+            let _ = socket
+                .send(Message::Text(format!("启动 exec 失败: {e}\n").into()))
+                .await;
+            let _ = socket.close().await;
+            return;
+        }
+    };
+
+    let (mut sink, mut stream) = socket.split();
+
+    // stdin: WebSocket 消息写入 exec 输入
+    let stdin_task = tokio::spawn(async move {
+        while let Some(msg) = stream.next().await {
+            let bytes = match msg {
+                Ok(Message::Text(t)) => t.as_str().as_bytes().to_vec(),
+                Ok(Message::Binary(b)) => b.to_vec(),
+                Ok(Message::Close(_)) | Err(_) => break,
+                Ok(_) => continue,
+            };
+            if input.write_all(&bytes).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    // stdout: exec 输出回写 WebSocket
+    while let Some(item) = output.next().await {
+        match item {
+            Ok(line) => {
+                if sink.send(Message::Text(line.to_string().into())).await.is_err() {
+                    break;
+                }
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "容器 exec 输出流结束");
+                break;
+            }
+        }
+    }
+    stdin_task.abort();
 }
 
 fn unix_to_rfc3339(ts: impl Into<Option<i64>>) -> String {

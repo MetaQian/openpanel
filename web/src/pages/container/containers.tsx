@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Button,
   Input,
@@ -27,6 +28,7 @@ const STATE_COLORS: Record<string, string> = {
 };
 
 function ContainersContent() {
+  const navigate = useNavigate();
   const [items, setItems] = useState<ContainerDto[]>([]);
   const [keyword, setKeyword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -100,7 +102,7 @@ function ContainersContent() {
     {
       title: '操作',
       key: 'actions',
-      width: 260,
+      width: 310,
       render: (_, row) => (
         <Space size={0}>
           {row.state === 'running' ? (
@@ -119,6 +121,13 @@ function ContainersContent() {
           )}
           <Button type="link" size="small" onClick={() => void showLogs(row.id)}>
             日志
+          </Button>
+          <Button
+            type="link"
+            size="small"
+            onClick={() => navigate(`/container/terminal?cid=${row.id}`)}
+          >
+            终端
           </Button>
           <Popconfirm
             title={`删除容器 ${row.names[0] ?? row.id}？`}

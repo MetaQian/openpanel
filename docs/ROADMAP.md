@@ -41,7 +41,8 @@
 - ✅ Compose 编排：项目列表（compose ls 状态合并）、YAML 编辑（config 语法校验 +
   失败回滚）、启动/停止/重启（后台任务 + 进度日志）、日志查看、删除
 - ⬜ 镜像仓库（registry）凭证管理
-- ⬜ 容器控制台（WebSocket exec + xterm.js）
+- ✅ 容器控制台：WebSocket exec 桥接（bollard create_exec/start_exec 双流对接
+  axum ws）+ xterm.js 终端页；令牌支持 query 传递（浏览器 WS 无法自定义头）
 
 ## Phase 3：网站管理
 
