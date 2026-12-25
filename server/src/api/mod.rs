@@ -12,6 +12,7 @@ pub mod docker;
 pub mod firewall;
 pub mod guide;
 pub mod logs;
+pub mod nginx;
 pub mod process;
 pub mod ssh;
 pub mod system;
@@ -67,6 +68,9 @@ pub fn router(state: AppState) -> Router {
         .route("/ssh/sessions", get(ssh::sessions))
         .route("/ssh/logins", get(ssh::logins))
         .route("/ssh/restart", post(ssh::restart))
+        .route("/nginx/status", get(nginx::status))
+        .route("/nginx/sites", get(nginx::list_sites).post(nginx::create_site))
+        .route("/nginx/sites/{id}", axum::routing::delete(nginx::delete_site))
         .route(
             "/compose/projects",
             get(compose::list).post(compose::save),

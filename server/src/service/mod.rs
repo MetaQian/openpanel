@@ -6,6 +6,7 @@ pub mod files;
 pub mod firewall;
 pub mod guide;
 pub mod logs;
+pub mod nginx;
 pub mod monitor;
 pub mod process;
 pub mod ssh;

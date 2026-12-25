@@ -5,7 +5,6 @@ export interface PageMeta {
 }
 
 export const pageMeta: Record<string, PageMeta> = {
-  '/website/sites': { title: '网站', desc: '创建与管理网站、反向代理与运行环境' },
   '/website/ssl': { title: 'SSL 证书', desc: '申请、上传与续签 SSL 证书' },
   '/website/runtime': { title: '运行环境', desc: '管理 PHP、Node.js、Go、Python、Java 等运行环境' },
   '/database/mysql': { title: 'MySQL 管理', desc: '数据库、账号、备份与性能管理' },

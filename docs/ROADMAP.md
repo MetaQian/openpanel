@@ -44,10 +44,12 @@
 - ✅ 容器控制台：WebSocket exec 桥接（bollard create_exec/start_exec 双流对接
   axum ws）+ xterm.js 终端页；令牌支持 query 传递（浏览器 WS 无法自定义头）
 
-## Phase 3：网站管理
+## Phase 3：网站管理（v1 进行中）
 
-- ⬜ Nginx/OpenResty 集成：安装检测、配置生成与重载
-- ⬜ 网站 CRUD：静态站点、反向代理、子网站、TCP/UDP 代理
+- ✅ Nginx 集成：安装检测与引导安装、配置生成（/etc/nginx/conf.d/openpanel-*.conf）、
+  nginx -t 校验 + 失败回滚、自动 reload
+- ✅ 网站 CRUD：静态站点（自动建根目录与默认首页）、反向代理（上游校验）；
+  子网站 / TCP-UDP 代理待做
 - ⬜ 网站配置：域名、HTTPS、伪静态、访问限制、默认站点
 - ⬜ SSL 证书：上传、Let's Encrypt/ACME 申请（HTTP/DNS 验证）、自动续签
 - ⬜ 运行环境：PHP/Node/Go/Python/Java（Phase 3 后期或拆分）

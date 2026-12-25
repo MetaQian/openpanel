@@ -330,3 +330,20 @@ export interface ComposeProject {
   dir: string;
   fileExists: boolean;
 }
+
+/** 网站 */
+export interface Website {
+  id: number;
+  name: string;
+  domain: string;
+  kind: string;
+  root: string;
+  proxyPass: string;
+  createdAt: string;
+}
+
+export interface NginxStatus {
+  installed: boolean;
+  active: boolean;
+  version: string | null;
+}

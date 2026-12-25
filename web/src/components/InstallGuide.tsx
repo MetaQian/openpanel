@@ -5,7 +5,7 @@ import { guideApi } from '../api/guide';
 import type { GuideInfo, TaskState } from '../api/types';
 
 interface Props {
-  module: 'docker' | 'firewall';
+  module: 'docker' | 'firewall' | 'nginx';
   onDone: () => void;
 }
 
@@ -14,7 +14,8 @@ export default function InstallGuide({ module, onDone }: Props) {
   const [guide, setGuide] = useState<GuideInfo | null>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [task, setTask] = useState<TaskState | null>(null);
-  const title = module === 'docker' ? 'Docker' : '防火墙';
+  const title =
+    module === 'docker' ? 'Docker' : module === 'firewall' ? '防火墙' : 'Nginx';
 
   const load = useCallback(() => {
     guideApi

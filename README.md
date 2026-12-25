@@ -25,7 +25,8 @@ OpenPanel 是一个开源的 Linux 服务器运维管理面板，目标是对标
 | 容器：控制台（Web 终端） | ✅ 已实现 |
 | 容器：镜像仓库凭证 | 🚧 Phase 2 |
 | 文件：压缩解压 / 回收站 | ✅ 已实现 |
-| 网站：网站管理、反向代理、SSL 证书、运行环境 | 🚧 Phase 3 |
+| 网站：静态站 / 反向代理（Nginx 配置管理） | ✅ 已实现 |
+| 网站：SSL 证书 / 运行环境 / 子网站 | 🚧 Phase 3 |
 | 数据库：MySQL / PostgreSQL / Redis / MongoDB | 🚧 Phase 4 |
 | 应用商店（Compose 应用） | 🚧 Phase 4 |
 | 计划任务、日志审计、工具箱、Web 终端 | 🚧 Phase 5 |

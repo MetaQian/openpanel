@@ -4,6 +4,7 @@ use crate::dto::GuideInfo;
 use crate::error::AppResult;
 use crate::service::docker::DockerService;
 use crate::service::firewall;
+use crate::service::system;
 use crate::service::tasks::TaskStore;
 
 /// 检测包管理器
@@ -51,6 +52,10 @@ fn install_commands(module: &str, pm: &str) -> Vec<String> {
         ],
         ("firewall", "pacman") => vec![join(&["pacman", "-S", "--noconfirm", "ufw"])],
         ("firewall", "zypper") => vec![join(&["zypper", "-n", "install", "ufw"])],
+        ("nginx", "apt-get") => vec![join(&["apt-get", "install", "-y", "nginx"])],
+        ("nginx", "dnf" | "yum") => vec![join(&[pm, "install", "-y", "nginx"])],
+        ("nginx", "pacman") => vec![join(&["pacman", "-S", "--noconfirm", "nginx"])],
+        ("nginx", "zypper") => vec![join(&["zypper", "-n", "install", "nginx"])],
         _ => vec![],
     }
 }
@@ -63,6 +68,7 @@ pub async fn guide(module: &str, docker: &DockerService) -> AppResult<GuideInfo>
             firewall::detect().await != firewall::Manager::None,
             None,
         ),
+        "nginx" => (system::has_cmd("nginx").await, None),
         other => {
             return Err(crate::error::AppError::BadRequest(format!(
                 "未知的模块: {other}"
