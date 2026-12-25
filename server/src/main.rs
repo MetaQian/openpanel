@@ -25,6 +25,14 @@ async fn main() -> anyhow::Result<()> {
     let config = config::Config::load()?;
     let state = AppState::init(config).await?;
 
+    // 监控历史采样任务
+    service::stats::spawn(
+        state.db.clone(),
+        state.monitor.clone(),
+        state.config.monitor_retention_days,
+        state.config.data_dir.clone(),
+    );
+
     let addr = format!("{}:{}", state.config.host, state.config.port);
     let app = api::router(state).layer(CorsLayer::permissive());
 

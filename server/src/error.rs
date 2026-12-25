@@ -46,6 +46,12 @@ impl From<sqlx::Error> for AppError {
     }
 }
 
+impl From<std::io::Error> for AppError {
+    fn from(err: std::io::Error) -> Self {
+        AppError::Internal(err.into())
+    }
+}
+
 impl AppError {
     fn parts(&self) -> (StatusCode, i32) {
         match self {

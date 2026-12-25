@@ -1,10 +1,23 @@
-import type { ReactElement } from 'react';
+import { lazy, Suspense, type ReactElement } from 'react';
+import { Spin } from 'antd';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import BasicLayout from './layouts/BasicLayout';
 import LoginPage from './pages/login';
 import DashboardPage from './pages/dashboard';
+import FilesPage from './pages/files';
 import ResolvedPage from './pages/placeholder';
 import { useAuthStore } from './stores/auth';
+
+// 监控页引入 echarts，懒加载以减小首屏体积
+const MonitorPage = lazy(() => import('./pages/monitor'));
+
+function PageFallback() {
+  return (
+    <div style={{ padding: 96, textAlign: 'center' }}>
+      <Spin size="large" />
+    </div>
+  );
+}
 
 function RequireAuth({ children }: { children: ReactElement }) {
   const token = useAuthStore((s) => s.token);
@@ -27,6 +40,15 @@ export default function App() {
         }
       >
         <Route index element={<DashboardPage />} />
+        <Route
+          path="host/monitor"
+          element={
+            <Suspense fallback={<PageFallback />}>
+              <MonitorPage />
+            </Suspense>
+          }
+        />
+        <Route path="host/files" element={<FilesPage />} />
         <Route path="*" element={<ResolvedPage />} />
       </Route>
     </Routes>

@@ -74,3 +74,60 @@ export interface NetworkInterface {
   received: number;
   transmitted: number;
 }
+
+/** 监控历史采样点 */
+export interface HistoryPoint {
+  ts: number;
+  cpu: number;
+  memUsed: number;
+  memTotal: number;
+  swapUsed: number;
+  load1: number;
+  load5: number;
+  load15: number;
+  netRxRate: number;
+  netTxRate: number;
+}
+
+export interface HistoryDiskPoint {
+  ts: number;
+  usedPercent: number;
+}
+
+export interface HistoryDisk {
+  mount: string;
+  total: number;
+  points: HistoryDiskPoint[];
+}
+
+export interface HistoryResponse {
+  range: string;
+  points: HistoryPoint[];
+  disks: HistoryDisk[];
+}
+
+/** 文件条目 */
+export interface FileEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  isSymlink: boolean;
+  size: number;
+  mode: number;
+  modeStr: string;
+  modifiedAt: string;
+}
+
+export interface FileListResponse {
+  path: string;
+  parentPath: string | null;
+  items: FileEntry[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface ReadResponse {
+  path: string;
+  content: string;
+}

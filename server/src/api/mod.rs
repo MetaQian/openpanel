@@ -7,6 +7,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 pub mod auth;
+pub mod files;
 pub mod dashboard;
 
 /// 构建应用路由
@@ -23,7 +24,25 @@ pub fn router(state: AppState) -> Router {
         )
         .nest(
             "/dashboard",
-            Router::new().route("/overview", get(dashboard::overview)),
+            Router::new()
+                .route("/overview", get(dashboard::overview))
+                .route("/history", get(dashboard::history)),
+        )
+        .nest(
+            "/files",
+            Router::new()
+                .route("/list", get(files::list))
+                .route("/read", get(files::read))
+                .route("/write", post(files::write))
+                .route("/mkdir", post(files::mkdir))
+                .route("/rename", post(files::rename))
+                .route("/delete", post(files::delete))
+                .route("/chmod", post(files::chmod))
+                .route(
+                    "/upload",
+                    post(files::upload).layer(axum::extract::DefaultBodyLimit::max(200 * 1024 * 1024)),
+                )
+                .route("/download", get(files::download)),
         )
         .route(
             "/health",

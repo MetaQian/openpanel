@@ -5,8 +5,6 @@ export interface PageMeta {
 }
 
 export const pageMeta: Record<string, PageMeta> = {
-  '/host/monitor': { title: '主机监控', desc: '查看 CPU、内存、磁盘、网络等资源的实时状态与历史趋势' },
-  '/host/files': { title: '文件管理', desc: '在线浏览、上传下载、编辑服务器文件，管理权限与属性' },
   '/host/process': { title: '进程管理', desc: '查看与管理系统进程、网络连接和端口占用' },
   '/host/firewall': { title: '防火墙', desc: '管理防火墙规则、端口放行与端口转发' },
   '/host/network': { title: '网络管理', desc: '查看网卡与 IP 地址，管理路由' },
