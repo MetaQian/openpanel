@@ -4,15 +4,18 @@ import type { TableProps } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { systemApi } from '../../api/system';
 import type { InterfaceDto, NetworkInfoDto } from '../../api/types';
+import PortTable from '../../components/PortTable';
 
 export default function NetworkPage() {
   const [info, setInfo] = useState<NetworkInfoDto | null>(null);
   const [loading, setLoading] = useState(false);
+  const [portVersion, setPortVersion] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       setInfo(await systemApi.network());
+      setPortVersion((v) => v + 1);
     } catch {
       // 已提示
     } finally {
@@ -68,6 +71,9 @@ export default function NetworkPage() {
               dataSource={info?.interfaces ?? []}
               pagination={false}
             />
+          </Card>
+          <Card title="端口占用" size="small">
+            <PortTable version={portVersion} />
           </Card>
         </Space>
       )}

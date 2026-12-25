@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Alert,
   Button,
   Card,
   Input,
@@ -15,8 +14,9 @@ import {
 import type { TableProps } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { processesApi } from '../../api/processes';
-import type { PortInfo, ProcessInfo } from '../../api/types';
+import type { ProcessInfo } from '../../api/types';
 import { formatBytes, formatDuration } from '../../utils/format';
+import PortTable from '../../components/PortTable';
 
 const STATUS_COLORS: Record<string, string> = {
   运行中: 'green',
@@ -28,26 +28,27 @@ const STATUS_COLORS: Record<string, string> = {
 export default function ProcessPage() {
   const [items, setItems] = useState<ProcessInfo[]>([]);
   const [total, setTotal] = useState(0);
-  const [ports, setPorts] = useState<PortInfo[]>([]);
-  const [portsSupported, setPortsSupported] = useState(true);
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [sortBy, setSortBy] = useState('cpu');
   const [order, setOrder] = useState('desc');
   const [loading, setLoading] = useState(false);
+  const [portVersion, setPortVersion] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [listRes, portsRes] = await Promise.all([
-        processesApi.list({ keyword: keyword || undefined, sortBy, order, page, pageSize }),
-        processesApi.ports(),
-      ]);
+      const listRes = await processesApi.list({
+        keyword: keyword || undefined,
+        sortBy,
+        order,
+        page,
+        pageSize,
+      });
       setItems(listRes.items);
       setTotal(listRes.total);
-      setPorts(portsRes.items);
-      setPortsSupported(portsRes.supported);
+      setPortVersion((v) => v + 1);
     } catch {
       // 已提示
     } finally {
@@ -151,16 +152,6 @@ export default function ProcessPage() {
     },
   ];
 
-  const portColumns: TableProps<PortInfo>['columns'] = [
-    { title: '协议', dataIndex: 'proto', width: 80, render: (v: string) => v.toUpperCase() },
-    { title: '端口', dataIndex: 'port', width: 90 },
-    { title: '监听地址', dataIndex: 'localAddress', width: 160 },
-    { title: '状态', dataIndex: 'state', width: 90, render: (v: string) => <Tag>{v}</Tag> },
-    { title: '用户', dataIndex: 'user', width: 110, render: (v: string) => v || '-' },
-    { title: 'PID', dataIndex: 'pid', width: 90, render: (v: number | null) => v ?? '-' },
-    { title: '进程', dataIndex: 'process', render: (v: string | null) => v ?? '-' },
-  ];
-
   const handleTableChange: TableProps<ProcessInfo>['onChange'] = (_pag, _filters, sorter) => {
     const single = Array.isArray(sorter) ? sorter[0] : sorter;
     if (single?.order && single.columnKey) {
@@ -225,18 +216,7 @@ export default function ProcessPage() {
         </Card>
 
         <Card title="监听端口" size="small">
-          {!portsSupported ? (
-            <Alert type="info" showIcon message="当前操作系统暂不支持端口探测（仅支持 Linux）" />
-          ) : (
-            <Table<PortInfo>
-              rowKey={(row) => `${row.proto}-${row.localAddress}-${row.port}`}
-              size="middle"
-              columns={portColumns}
-              dataSource={ports}
-              pagination={false}
-              scroll={{ y: 320 }}
-            />
-          )}
+          <PortTable version={portVersion} />
         </Card>
       </Space>
     </div>
