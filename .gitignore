@@ -1,0 +1,19 @@
+# Rust
+server/target/
+
+# Node
+web/node_modules/
+web/dist/
+
+# 运行时数据
+data/
+*.db
+*.db-shm
+*.db-wal
+secret.key
+
+# 杂项
+.DS_Store
+*.log
+.env
+.env.*

@@ -1,0 +1,81 @@
+import { useMemo, useState } from 'react';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Avatar, Button, Dropdown, Layout, Menu, Space, Tag } from 'antd';
+import type { MenuProps } from 'antd';
+import {
+  CloudServerOutlined,
+  LogoutOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
+import { menuItems } from '../config/menu';
+import { useAuthStore } from '../stores/auth';
+
+const { Sider, Header, Content } = Layout;
+
+export default function BasicLayout() {
+  const [collapsed, setCollapsed] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
+
+  const defaultOpenKeys = useMemo(() => {
+    const segments = location.pathname.split('/').filter(Boolean);
+    return segments.length > 1 ? [`/${segments[0]}`] : [];
+  }, [location.pathname]);
+
+  const userMenu: MenuProps['items'] = [
+    { key: 'profile', icon: <UserOutlined />, label: '账号设置' },
+    { type: 'divider' },
+    { key: 'logout', icon: <LogoutOutlined />, label: '退出登录' },
+  ];
+
+  const handleUserMenu: MenuProps['onClick'] = ({ key }) => {
+    if (key === 'logout') {
+      void logout().then(() => navigate('/login', { replace: true }));
+    }
+  };
+
+  return (
+    <Layout style={{ minHeight: '100vh' }}>
+      <Sider trigger={null} collapsible collapsed={collapsed} width={216} theme="dark">
+        <div className="layout-logo">
+          <CloudServerOutlined style={{ fontSize: 22, flexShrink: 0 }} />
+          {!collapsed && 'OpenPanel'}
+        </div>
+        <Menu
+          theme="dark"
+          mode="inline"
+          selectedKeys={[location.pathname]}
+          defaultOpenKeys={defaultOpenKeys}
+          items={menuItems}
+          onClick={({ key }) => navigate(key)}
+          style={{ borderInlineEnd: 'none' }}
+        />
+      </Sider>
+      <Layout>
+        <Header className="layout-header">
+          <Button
+            type="text"
+            icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+            onClick={() => setCollapsed((v) => !v)}
+          />
+          <Space size="middle">
+            <Tag color="processing">v0.1.0</Tag>
+            <Dropdown menu={{ items: userMenu, onClick: handleUserMenu }}>
+              <Space style={{ cursor: 'pointer' }}>
+                <Avatar size="small" style={{ backgroundColor: '#1677ff' }} icon={<UserOutlined />} />
+                <span>{user?.nickname || user?.username || '管理员'}</span>
+              </Space>
+            </Dropdown>
+          </Space>
+        </Header>
+        <Content className="layout-content">
+          <Outlet />
+        </Content>
+      </Layout>
+    </Layout>
+  );
+}

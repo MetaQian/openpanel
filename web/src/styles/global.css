@@ -1,0 +1,109 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #f0f2f5;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+}
+
+/* 登录页 */
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(160deg, #eef2f7 0%, #e6ebf2 100%);
+}
+
+.login-card {
+  width: 400px;
+  max-width: calc(100vw - 32px);
+  box-shadow: 0 6px 24px rgba(15, 35, 95, 0.08);
+}
+
+.login-logo {
+  text-align: center;
+  font-size: 26px;
+  font-weight: 700;
+  color: #1677ff;
+  letter-spacing: 1px;
+}
+
+.login-subtitle {
+  text-align: center;
+  color: rgba(0, 0, 0, 0.45);
+  margin: 4px 0 24px;
+}
+
+/* 主布局 */
+.layout-logo {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.layout-header {
+  background: #fff;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  position: relative;
+  z-index: 1;
+}
+
+.layout-content {
+  padding: 16px;
+}
+
+/* 通用页面元素 */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.metric-sub {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+.ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.disk-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.65);
+  margin-top: 8px;
+}
+
+.net-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 4px 0;
+}

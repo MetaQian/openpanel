@@ -1,0 +1,17 @@
+[Unit]
+Description=OpenPanel Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/openpanel
+ExecStart=/opt/openpanel/server/target/release/openpanel-server
+Restart=on-failure
+RestartSec=3
+Environment=RUST_LOG=openpanel_server=info,sqlx=warn
+Environment=OPENPANEL_DATA_DIR=/opt/openpanel/data
+Environment=OPENPANEL_STATIC_DIR=/opt/openpanel/web/dist
+
+[Install]
+WantedBy=multi-user.target
