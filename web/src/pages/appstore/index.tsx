@@ -3,9 +3,9 @@ import {
   Button,
   Card,
   Col,
+  Drawer,
   Empty,
   Input,
-  Modal,
   Popconfirm,
   Row,
   Space,
@@ -104,15 +104,20 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
         {!apps.length && !loading && <Empty description="暂无应用" />}
       </Row>
 
-      <Modal
+      <Drawer
         title={`安装 ${installTarget?.name ?? ''}`}
+        width={640}
         open={installTarget !== null}
-        onOk={() => void submit()}
-        onCancel={() => setInstallTarget(null)}
-        okText="安装"
-        cancelText="取消"
-        confirmLoading={submitting}
+        onClose={() => setInstallTarget(null)}
         destroyOnHidden
+        footer={
+          <Space style={{ float: 'right' }}>
+            <Button onClick={() => setInstallTarget(null)}>取消</Button>
+            <Button type="primary" loading={submitting} onClick={() => void submit()}>
+              安装
+            </Button>
+          </Space>
+        }
       >
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
           <div>
@@ -148,7 +153,7 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
             </div>
           ))}
         </Space>
-      </Modal>
+      </Drawer>
     </div>
   );
 }
