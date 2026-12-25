@@ -23,3 +23,10 @@ export function usageStatus(percent: number): 'normal' | 'active' | 'exception' 
   if (percent > 60) return 'active';
   return 'normal';
 }
+
+/** 进程运行时长格式化（秒 -> 中文短格式） */
+export function formatDuration(seconds: number): string {
+  if (seconds < 60) return `${seconds} 秒`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+  return formatUptime(seconds);
+}

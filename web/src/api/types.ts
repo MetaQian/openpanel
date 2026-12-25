@@ -131,3 +131,57 @@ export interface ReadResponse {
   path: string;
   content: string;
 }
+
+/** 进程信息 */
+export interface ProcessInfo {
+  pid: number;
+  name: string;
+  cmd: string;
+  user: string;
+  cpuPercent: number;
+  memBytes: number;
+  runSeconds: number;
+  status: string;
+}
+
+export interface ProcessListResponse {
+  items: ProcessInfo[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface PortInfo {
+  proto: string;
+  localAddress: string;
+  port: number;
+  state: string;
+  user: string;
+  pid: number | null;
+  process: string | null;
+}
+
+export interface PortsResponse {
+  supported: boolean;
+  items: PortInfo[];
+}
+
+/** 操作日志 */
+export interface LogEntry {
+  id: number;
+  username: string;
+  module: string;
+  action: string;
+  detail: string;
+  ip: string;
+  status: string;
+  durationMs: number;
+  createdAt: string;
+}
+
+export interface LogListResponse {
+  items: LogEntry[];
+  total: number;
+  page: number;
+  pageSize: number;
+}

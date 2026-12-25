@@ -7,6 +7,8 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 pub mod auth;
+pub mod logs;
+pub mod process;
 pub mod files;
 pub mod dashboard;
 
@@ -44,6 +46,14 @@ pub fn router(state: AppState) -> Router {
                 )
                 .route("/download", get(files::download)),
         )
+        .nest(
+            "/process",
+            Router::new()
+                .route("/list", get(process::list))
+                .route("/kill", post(process::kill))
+                .route("/ports", get(process::ports)),
+        )
+        .route("/logs", get(logs::list))
         .route(
             "/health",
             get(|| async {
@@ -55,6 +65,10 @@ pub fn router(state: AppState) -> Router {
         )
         // 未匹配的 API 路径返回 JSON 404（而不是落到 SPA fallback）
         .with_state(state.clone())
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::middleware::operation_log::operation_log,
+        ))
         .fallback(api_not_found);
 
     let mut app = Router::new().nest("/api/v1", api);

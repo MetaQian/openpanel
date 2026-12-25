@@ -5,7 +5,6 @@ export interface PageMeta {
 }
 
 export const pageMeta: Record<string, PageMeta> = {
-  '/host/process': { title: '进程管理', desc: '查看与管理系统进程、网络连接和端口占用' },
   '/host/firewall': { title: '防火墙', desc: '管理防火墙规则、端口放行与端口转发' },
   '/host/network': { title: '网络管理', desc: '查看网卡与 IP 地址，管理路由' },
   '/host/disk': { title: '磁盘管理', desc: '查看磁盘与分区，执行分区、格式化与挂载' },
@@ -26,6 +25,5 @@ export const pageMeta: Record<string, PageMeta> = {
   '/appstore': { title: '应用商店', desc: '一键安装常用开源应用与服务' },
   '/cronjob': { title: '计划任务', desc: '定期执行脚本、备份与日志切割任务' },
   '/toolbox': { title: '工具箱', desc: '进程守护、病毒扫描、缓存清理等实用工具' },
-  '/log': { title: '日志', desc: '操作日志、登录日志与系统日志审计' },
   '/setting': { title: '面板设置', desc: '面板基本信息、安全设置与关于' },
 };

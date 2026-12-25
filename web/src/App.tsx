@@ -5,6 +5,8 @@ import BasicLayout from './layouts/BasicLayout';
 import LoginPage from './pages/login';
 import DashboardPage from './pages/dashboard';
 import FilesPage from './pages/files';
+import ProcessPage from './pages/process';
+import LogPage from './pages/log';
 import ResolvedPage from './pages/placeholder';
 import { useAuthStore } from './stores/auth';
 
@@ -49,6 +51,8 @@ export default function App() {
           }
         />
         <Route path="host/files" element={<FilesPage />} />
+        <Route path="host/process" element={<ProcessPage />} />
+        <Route path="log" element={<LogPage />} />
         <Route path="*" element={<ResolvedPage />} />
       </Route>
     </Routes>

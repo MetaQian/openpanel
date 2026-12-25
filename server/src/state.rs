@@ -5,6 +5,7 @@ use sqlx::SqlitePool;
 use crate::config::Config;
 use crate::db;
 use crate::service::monitor::Monitor;
+use crate::service::process::ProcessService;
 
 /// 全局应用状态（Clone 共享）
 #[derive(Clone)]
@@ -13,6 +14,7 @@ pub struct AppState {
     pub db: SqlitePool,
     pub jwt_secret: Arc<String>,
     pub monitor: Arc<Monitor>,
+    pub process: Arc<ProcessService>,
 }
 
 impl AppState {
@@ -20,11 +22,13 @@ impl AppState {
         let jwt_secret = Arc::new(config.jwt_secret_key()?);
         let pool = db::init(&config.data_dir).await?;
         let monitor = Monitor::start().await?;
+        let process = ProcessService::new()?;
         Ok(Self {
             config: Arc::new(config),
             db: pool,
             jwt_secret,
             monitor: Arc::new(monitor),
+            process: Arc::new(process),
         })
     }
 }

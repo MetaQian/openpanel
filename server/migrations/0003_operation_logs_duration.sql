@@ -1,0 +1,1 @@
+ALTER TABLE operation_logs ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0;
