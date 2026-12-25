@@ -4,11 +4,61 @@ use std::sync::Arc;
 
 use sqlx::SqlitePool;
 
-use crate::dto::{AppInstall, AppMeta, AppParam};
+use crate::dto::{
+    AddRuleRequest, AppInstall, AppInstallRequest, AppMeta, AppParam, DeleteRuleRequest,
+};
 use crate::error::{AppError, AppResult};
-use crate::service::{compose, tasks};
+use crate::service::{compose, firewall, tasks};
 
+fn param(
+    key: &'static str,
+    label: &'static str,
+    kind: &'static str,
+    default: Option<&'static str>,
+    required: bool,
+) -> AppParam {
+    AppParam {
+        key,
+        label,
+        kind,
+        default: default.map(Into::into),
+        options: Vec::new(),
+        hint: None,
+        readonly: false,
+        required,
+    }
+}
 
+fn version_param(options: &[&'static str], default: &'static str) -> AppParam {
+    AppParam {
+        kind: "select",
+        options: options.iter().map(|s| s.to_string()).collect(),
+        ..param("IMAGE_VERSION", "版本", "select", Some(default), true)
+    }
+}
+
+fn restart_param() -> AppParam {
+    AppParam {
+        kind: "select",
+        options: vec![
+            "unless-stopped".into(),
+            "always".into(),
+            "on-failure".into(),
+            "no".into(),
+        ],
+        ..param("RESTART", "重启规则", "select", Some("unless-stopped"), true)
+    }
+}
+
+fn readonly_port(port: &'static str) -> AppParam {
+    AppParam {
+        kind: "readonly",
+        readonly: true,
+        ..param("CONTAINER_PORT", "容器端口", "readonly", Some(port), false)
+    }
+}
+
+/// 内置应用模板（YAML 中 ${PARAM} 占位，值写入项目 .env）
 fn all_apps() -> Vec<(AppMeta, &'static str)> {
     vec![
         (
@@ -18,8 +68,20 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
                 description: "轻量 Web 服务器 / 静态站点",
                 category: "Web",
                 params: vec![
-                    AppParam { key: "HOST_PORT", label: "主机端口", kind: "text", default: Some("8080".into()), required: true },
-                    AppParam { key: "MOUNT_DIR", label: "静态目录", kind: "text", default: Some("/opt/openpanel-data/apps/nginx".into()), required: true },
+                    version_param(
+                        &["stable-alpine", "mainline-alpine", "alpine"],
+                        "stable-alpine",
+                    ),
+                    param("HOST_PORT", "主机端口", "text", Some("8080"), true),
+                    param(
+                        "MOUNT_DIR",
+                        "静态目录",
+                        "text",
+                        Some("/opt/openpanel-data/apps/nginx"),
+                        true,
+                    ),
+                    readonly_port("80"),
+                    restart_param(),
                 ],
             },
             include_str!("../../apps/nginx.yml"),
@@ -31,9 +93,18 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
                 description: "内存缓存 / 键值数据库",
                 category: "数据库",
                 params: vec![
-                    AppParam { key: "HOST_PORT", label: "主机端口", kind: "text", default: Some("6379".into()), required: true },
-                    AppParam { key: "PASSWORD", label: "访问密码", kind: "password", default: None, required: true },
-                    AppParam { key: "MOUNT_DIR", label: "数据目录", kind: "text", default: Some("/opt/openpanel-data/apps/redis".into()), required: true },
+                    version_param(&["7-alpine", "7", "6-alpine"], "7-alpine"),
+                    param("HOST_PORT", "主机端口", "text", Some("6379"), true),
+                    param("PASSWORD", "访问密码", "password", None, true),
+                    param(
+                        "MOUNT_DIR",
+                        "数据目录",
+                        "text",
+                        Some("/opt/openpanel-data/apps/redis"),
+                        true,
+                    ),
+                    readonly_port("6379"),
+                    restart_param(),
                 ],
             },
             include_str!("../../apps/redis.yml"),
@@ -45,9 +116,18 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
                 description: "关系型数据库 8.0",
                 category: "数据库",
                 params: vec![
-                    AppParam { key: "HOST_PORT", label: "主机端口", kind: "text", default: Some("3306".into()), required: true },
-                    AppParam { key: "ROOT_PASSWORD", label: "root 密码", kind: "password", default: None, required: true },
-                    AppParam { key: "MOUNT_DIR", label: "数据目录", kind: "text", default: Some("/opt/openpanel-data/apps/mysql".into()), required: true },
+                    version_param(&["8.0", "8.4"], "8.0"),
+                    param("HOST_PORT", "主机端口", "text", Some("3306"), true),
+                    param("ROOT_PASSWORD", "root 密码", "password", None, true),
+                    param(
+                        "MOUNT_DIR",
+                        "数据目录",
+                        "text",
+                        Some("/opt/openpanel-data/apps/mysql"),
+                        true,
+                    ),
+                    readonly_port("3306"),
+                    restart_param(),
                 ],
             },
             include_str!("../../apps/mysql.yml"),
@@ -59,9 +139,18 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
                 description: "关系型数据库 16",
                 category: "数据库",
                 params: vec![
-                    AppParam { key: "HOST_PORT", label: "主机端口", kind: "text", default: Some("5432".into()), required: true },
-                    AppParam { key: "POSTGRES_PASSWORD", label: "密码", kind: "password", default: None, required: true },
-                    AppParam { key: "MOUNT_DIR", label: "数据目录", kind: "text", default: Some("/opt/openpanel-data/apps/postgres".into()), required: true },
+                    version_param(&["16-alpine", "17-alpine"], "16-alpine"),
+                    param("HOST_PORT", "主机端口", "text", Some("5432"), true),
+                    param("POSTGRES_PASSWORD", "密码", "password", None, true),
+                    param(
+                        "MOUNT_DIR",
+                        "数据目录",
+                        "text",
+                        Some("/opt/openpanel-data/apps/postgres"),
+                        true,
+                    ),
+                    readonly_port("5432"),
+                    restart_param(),
                 ],
             },
             include_str!("../../apps/postgres.yml"),
@@ -72,7 +161,12 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
                 name: "Portainer",
                 description: "容器管理 Web UI",
                 category: "工具",
-                params: vec![AppParam { key: "HOST_PORT", label: "主机端口", kind: "text", default: Some("9443".into()), required: true }],
+                params: vec![
+                    version_param(&["stable", "lts"], "stable"),
+                    param("HOST_PORT", "主机端口", "text", Some("9443"), true),
+                    readonly_port("9443"),
+                    restart_param(),
+                ],
             },
             include_str!("../../apps/portainer.yml"),
         ),
@@ -83,8 +177,17 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
                 description: "服务可用性监控",
                 category: "工具",
                 params: vec![
-                    AppParam { key: "HOST_PORT", label: "主机端口", kind: "text", default: Some("3001".into()), required: true },
-                    AppParam { key: "MOUNT_DIR", label: "数据目录", kind: "text", default: Some("/opt/openpanel-data/apps/uptime-kuma".into()), required: true },
+                    version_param(&["1", "latest"], "1"),
+                    param("HOST_PORT", "主机端口", "text", Some("3001"), true),
+                    param(
+                        "MOUNT_DIR",
+                        "数据目录",
+                        "text",
+                        Some("/opt/openpanel-data/apps/uptime-kuma"),
+                        true,
+                    ),
+                    readonly_port("3001"),
+                    restart_param(),
                 ],
             },
             include_str!("../../apps/uptime-kuma.yml"),
@@ -96,22 +199,65 @@ pub fn catalog() -> Vec<AppMeta> {
     all_apps().into_iter().map(|(m, _)| m).collect()
 }
 
-/// 渲染 YAML：${KEY} 替换为参数值（缺省回落到默认值）
-fn render(yaml: &str, params: &HashMap<String, String>, meta: &AppMeta) -> AppResult<String> {
-    let mut out = yaml.to_string();
-    for param in &meta.params {
-        let value = params
-            .get(param.key)
+/// 构建 .env 键值：模板参数 + 派生 PORT_BIND；校验模板占位符全部有值
+fn build_env(
+    yaml: &str,
+    req: &AppInstallRequest,
+    meta: &AppMeta,
+) -> AppResult<HashMap<String, String>> {
+    let mut env = HashMap::new();
+    for p in &meta.params {
+        if p.readonly {
+            continue;
+        }
+        let value = req
+            .params
+            .get(p.key)
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty())
-            .or_else(|| param.default.clone())
-            .ok_or_else(|| AppError::BadRequest(format!("缺少必填参数: {}", param.label)))?;
-        out = out.replace(&format!("${{{}}}", param.key), &value);
+            .or_else(|| p.default.clone())
+            .ok_or_else(|| AppError::BadRequest(format!("缺少必填参数: {}", p.label)))?;
+        env.insert(p.key.to_string(), value.replace('\n', " "));
     }
-    if out.contains("${") {
-        return Err(AppError::BadRequest("模板存在未填充的参数".into()));
+    let host_port = env.get("HOST_PORT").cloned().unwrap_or_default();
+    let bind_host = if req.external_access {
+        "0.0.0.0"
+    } else {
+        "127.0.0.1"
+    };
+    env.insert("PORT_BIND".into(), format!("{bind_host}:{host_port}"));
+
+    // 校验 YAML 中所有 ${NAME} 占位符都有值
+    let mut rest = yaml;
+    while let Some(pos) = rest.find("${") {
+        rest = &rest[pos + 2..];
+        let Some(end) = rest.find('}') else {
+            return Err(AppError::BadRequest("模板占位符不完整".into()));
+        };
+        let name = &rest[..end];
+        rest = &rest[end + 1..];
+        if !env.contains_key(name) {
+            return Err(AppError::BadRequest(format!("模板参数缺失: {name}")));
+        }
     }
-    Ok(out)
+    Ok(env)
+}
+
+fn env_content(meta: &AppMeta, env: &HashMap<String, String>, external: bool) -> String {
+    let mut lines = Vec::new();
+    for p in &meta.params {
+        if p.readonly {
+            continue;
+        }
+        if let Some(v) = env.get(p.key) {
+            lines.push(format!("{}={}", p.key, v));
+        }
+    }
+    if let Some(v) = env.get("PORT_BIND") {
+        lines.push(format!("PORT_BIND={v}"));
+    }
+    lines.push(format!("EXTERNAL_ACCESS={external}"));
+    lines.join("\n") + "\n"
 }
 
 pub async fn installed(pool: &SqlitePool) -> AppResult<Vec<AppInstall>> {
@@ -123,12 +269,22 @@ pub async fn installed(pool: &SqlitePool) -> AppResult<Vec<AppInstall>> {
     Ok(rows)
 }
 
-/// 安装应用：渲染 compose 文件 + 落库 + 异步 up，返回任务 id
+/// 内部行（含 params，不对外暴露密码等参数）
+#[derive(sqlx::FromRow)]
+struct AppInstallRow {
+    id: i64,
+    app_key: String,
+    name: String,
+    created_at: String,
+    params: String,
+}
+
+/// 安装应用：compose 模板保留占位符，参数写入 .env；异步 up
 pub async fn install(
     pool: &SqlitePool,
     data_dir: &Path,
     tasks: &Arc<tasks::TaskStore>,
-    req: &crate::dto::AppInstallRequest,
+    req: &AppInstallRequest,
 ) -> AppResult<String> {
     let (meta, yaml) = all_apps()
         .into_iter()
@@ -153,12 +309,36 @@ pub async fn install(
         return Err(AppError::BadRequest("实例名称已存在".into()));
     }
 
-    let yaml = render(yaml, &req.params, &meta)?;
-    compose::save_file(data_dir, name, &yaml).await?;
+    let env = build_env(yaml, req, &meta)?;
+    // 先写 .env 再写 compose 文件：save_file 的 config 校验需要 .env 提供变量值
+    compose::write_env(data_dir, name, &env_content(&meta, &env, req.external_access)).await?;
+    compose::save_file(data_dir, name, yaml).await?;
+
+    // 允许外部访问时放行防火墙端口
+    if req.external_access {
+        if let Ok(port) = env.get("HOST_PORT").map(|s| s.as_str()).unwrap_or("").parse::<u32>() {
+            if firewall::detect().await != firewall::Manager::None {
+                let _ = firewall::add_rule(&AddRuleRequest {
+                    port,
+                    proto: "tcp".into(),
+                    comment: Some(format!("openpanel-app-{name}")),
+                })
+                .await;
+            }
+        }
+    }
+
     sqlx::query("INSERT INTO app_installs (app_key, name, params) VALUES (?, ?, ?)")
         .bind(&req.key)
         .bind(name)
-        .bind(serde_json::to_string(&req.params).unwrap_or_default())
+        .bind({
+            let mut stored = req.params.clone();
+            stored.insert(
+                "EXTERNAL_ACCESS".to_string(),
+                req.external_access.to_string(),
+            );
+            serde_json::to_string(&stored).unwrap_or_default()
+        })
         .execute(pool)
         .await?;
 
@@ -167,16 +347,31 @@ pub async fn install(
     Ok(task_id)
 }
 
-/// 卸载应用：down + 删除编排目录 + 删除记录
+/// 卸载应用：down + 删除编排目录（含 .env）+ 删除记录
 pub async fn uninstall(pool: &SqlitePool, data_dir: &Path, id: i64) -> AppResult<()> {
-    let row = sqlx::query_as::<_, AppInstall>(
-        "SELECT id, app_key, name, created_at FROM app_installs WHERE id = ?",
+    let row = sqlx::query_as::<_, AppInstallRow>(
+        "SELECT id, app_key, name, created_at, params FROM app_installs WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| AppError::BadRequest("应用记录不存在".into()))?;
     compose::remove(data_dir, &row.name).await?;
+    // 卸载时清理安装时放行的防火墙端口
+    if let Ok(stored) = serde_json::from_str::<HashMap<String, String>>(&row.params) {
+        if stored.get("EXTERNAL_ACCESS").map(|s| s == "true").unwrap_or(false) {
+            if let Ok(port) = stored.get("HOST_PORT").map(|s| s.as_str()).unwrap_or("").parse::<u32>() {
+                if firewall::detect().await != firewall::Manager::None {
+                    let _ = firewall::remove_rule(&DeleteRuleRequest {
+                        index: None,
+                        port: Some(port),
+                        proto: Some("tcp".into()),
+                    })
+                    .await;
+                }
+            }
+        }
+    }
     sqlx::query("DELETE FROM app_installs WHERE id = ?")
         .bind(id)
         .execute(pool)

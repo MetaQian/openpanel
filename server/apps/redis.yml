@@ -1,9 +1,9 @@
 services:
   redis:
-    image: redis:7-alpine
-    restart: unless-stopped
+    image: redis:${IMAGE_VERSION}
+    restart: ${RESTART}
     command: ["redis-server", "--requirepass", "${PASSWORD}"]
     ports:
-      - "${HOST_PORT}:6379"
+      - ${PORT_BIND}:6379
     volumes:
       - "${MOUNT_DIR}:/data"

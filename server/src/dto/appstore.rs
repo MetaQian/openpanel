@@ -6,10 +6,18 @@ use std::collections::HashMap;
 pub struct AppParam {
     pub key: &'static str,
     pub label: &'static str,
-    /// text | password
+    /// text | password | select | readonly
     pub kind: &'static str,
     #[serde(default)]
     pub default: Option<String>,
+    /// select 类型的可选项
+    #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub hint: Option<String>,
+    /// 只读展示字段（不写入 .env）
+    #[serde(default)]
+    pub readonly: bool,
     pub required: bool,
 }
 
@@ -39,6 +47,9 @@ pub struct AppInstallRequest {
     pub name: String,
     #[serde(default)]
     pub params: HashMap<String, String>,
+    /// 允许端口外部访问（绑定 0.0.0.0 并放行防火墙）
+    #[serde(default)]
+    pub external_access: bool,
 }
 
 #[derive(Debug, Deserialize)]

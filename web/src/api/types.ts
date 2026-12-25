@@ -215,6 +215,9 @@ export interface AppParam {
   label: string;
   kind: string;
   default: string | null;
+  options: string[];
+  hint: string | null;
+  readonly: boolean;
   required: boolean;
 }
 
@@ -231,6 +234,13 @@ export interface AppInstall {
   appKey: string;
   name: string;
   createdAt: string;
+}
+
+export interface AppInstallBody {
+  key: string;
+  name: string;
+  params: Record<string, string>;
+  externalAccess: boolean;
 }
 
 /** 防火墙规则 */

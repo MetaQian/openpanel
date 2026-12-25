@@ -105,6 +105,8 @@ pub async fn save_file(data_dir: &Path, name: &str, content: &str) -> AppResult<
     let out = tokio::process::Command::new("docker")
         .args([
             "compose",
+            "--project-directory",
+            &dir.to_string_lossy(),
             "-f",
             &file.to_string_lossy(),
             "config",
@@ -122,6 +124,14 @@ pub async fn save_file(data_dir: &Path, name: &str, content: &str) -> AppResult<
             err
         }));
     }
+    Ok(())
+}
+
+/// 写入项目 .env（compose 自动读取，变量占位符由此解析）
+pub async fn write_env(data_dir: &Path, name: &str, content: &str) -> AppResult<()> {
+    let dir = project_dir(data_dir, name)?;
+    tokio::fs::create_dir_all(&dir).await?;
+    tokio::fs::write(dir.join(".env"), content).await?;
     Ok(())
 }
 
@@ -149,16 +159,27 @@ pub fn action(
         other => return Err(AppError::BadRequest(format!("不支持的操作: {other}"))),
     };
     let file_str = file.to_string_lossy().into_owned();
+    let dir_str = dir.to_string_lossy().into_owned();
+    // --project-directory 确保 compose 从项目目录读取 .env
     let args: Vec<String> = if sub == "up" {
         vec![
             "compose".into(),
+            "--project-directory".into(),
+            dir_str,
             "-f".into(),
             file_str,
             "up".into(),
             "-d".into(),
         ]
     } else {
-        vec!["compose".into(), "-f".into(), file_str, sub.into()]
+        vec![
+            "compose".into(),
+            "--project-directory".into(),
+            dir_str,
+            "-f".into(),
+            file_str,
+            sub.into(),
+        ]
     };
 
     let task_id = tasks.create(&format!("compose-{sub}"));
@@ -201,6 +222,8 @@ pub async fn logs(data_dir: &Path, name: &str, tail: &str) -> AppResult<String> 
         tokio::process::Command::new("docker")
             .args([
                 "compose",
+                "--project-directory",
+                &dir.to_string_lossy(),
                 "-f",
                 &file_str,
                 "logs",
@@ -224,7 +247,14 @@ pub async fn remove(data_dir: &Path, name: &str) -> AppResult<()> {
     let file = compose_file(&dir);
     if file.is_file() {
         let _ = tokio::process::Command::new("docker")
-            .args(["compose", "-f", &file.to_string_lossy(), "down"])
+            .args([
+                "compose",
+                "--project-directory",
+                &dir.to_string_lossy(),
+                "-f",
+                &file.to_string_lossy(),
+                "down",
+            ])
             .output()
             .await;
     }

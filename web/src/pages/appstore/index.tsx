@@ -8,7 +8,9 @@ import {
   Input,
   Popconfirm,
   Row,
+  Select,
   Space,
+  Switch,
   Table,
   Tabs,
   Tag,
@@ -27,6 +29,7 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
   const [installTarget, setInstallTarget] = useState<AppMeta | null>(null);
   const [instanceName, setInstanceName] = useState('');
   const [params, setParams] = useState<Record<string, string>>({});
+  const [externalAccess, setExternalAccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const load = useCallback(async () => {
@@ -47,6 +50,7 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
   const openInstall = (app: AppMeta) => {
     setInstallTarget(app);
     setInstanceName(app.key);
+    setExternalAccess(false);
     const initial: Record<string, string> = {};
     app.params.forEach((p) => {
       initial[p.key] = p.default ?? '';
@@ -62,6 +66,7 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
         key: installTarget.key,
         name: instanceName.trim(),
         params,
+        externalAccess,
       });
       message.success('安装任务已提交，可在「容器 → 编排」查看进度');
       setInstallTarget(null);
@@ -135,7 +140,16 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
                 {p.label}
                 {p.required ? ' *' : ''}
               </Typography.Text>
-              {p.kind === 'password' ? (
+              {p.readonly ? (
+                <Input value={params[p.key] ?? p.default ?? ''} disabled style={{ marginTop: 4 }} />
+              ) : p.kind === 'select' ? (
+                <Select
+                  style={{ width: '100%', marginTop: 4 }}
+                  value={params[p.key] || undefined}
+                  options={(p.options ?? []).map((o) => ({ value: o, label: o }))}
+                  onChange={(v) => setParams({ ...params, [p.key]: v })}
+                />
+              ) : p.kind === 'password' ? (
                 <Input.Password
                   value={params[p.key] ?? ''}
                   onChange={(e) => setParams({ ...params, [p.key]: e.target.value })}
@@ -150,8 +164,28 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
                   style={{ marginTop: 4 }}
                 />
               )}
+              {p.hint && (
+                <Typography.Text
+                  type="secondary"
+                  style={{ fontSize: 12, display: 'block', marginTop: 2 }}
+                >
+                  {p.hint}
+                </Typography.Text>
+              )}
             </div>
           ))}
+          <div>
+            <Space>
+              <Switch checked={externalAccess} onChange={setExternalAccess} />
+              <Typography.Text>端口外部访问</Typography.Text>
+            </Space>
+            <Typography.Text
+              type="secondary"
+              style={{ fontSize: 12, display: 'block', marginTop: 2 }}
+            >
+              允许外部访问将绑定 0.0.0.0 并放行防火墙端口；关闭时仅绑定 127.0.0.1。
+            </Typography.Text>
+          </div>
         </Space>
       </Drawer>
     </div>
