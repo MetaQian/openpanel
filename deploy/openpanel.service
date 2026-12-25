@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/openpanel
-ExecStart=/opt/openpanel/server/target/release/openpanel-server
+ExecStart=/opt/openpanel/bin/openpanel-server
 Restart=on-failure
 RestartSec=3
 Environment=RUST_LOG=openpanel_server=info,sqlx=warn
