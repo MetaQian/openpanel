@@ -2,6 +2,8 @@ use sqlx::SqlitePool;
 
 use crate::dto::{LogEntry, LogListResponse, LogQuery};
 use crate::error::AppResult;
+use crate::service::nginx;
+use std::path::PathBuf;
 
 /// 按条件拼接 WHERE 子句（QueryBuilder 防注入）
 fn append_filters(qb: &mut sqlx::QueryBuilder<sqlx::Sqlite>, q: &LogQuery) {
@@ -59,4 +61,67 @@ pub async fn query(pool: &SqlitePool, q: &LogQuery) -> AppResult<LogListResponse
         page,
         page_size,
     })
+}
+
+/// 网站访问/错误日志尾部
+pub async fn website_log(
+    pool: &SqlitePool,
+    site: &str,
+    kind: &str,
+    lines: u32,
+) -> AppResult<String> {
+    if kind != "access" && kind != "error" {
+        return Err(crate::error::AppError::BadRequest(
+            "日志类型仅支持 access 或 error".into(),
+        ));
+    }
+    let valid = !site.is_empty()
+        && site.len() <= 64
+        && site
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !valid {
+        return Err(crate::error::AppError::BadRequest(
+            "非法站点名称".into(),
+        ));
+    }
+    let exists: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM websites WHERE name = ?")
+        .bind(site)
+        .fetch_one(pool)
+        .await?;
+    if exists.0 == 0 {
+        return Err(crate::error::AppError::BadRequest(
+            "站点不存在".into(),
+        ));
+    }
+    let path = PathBuf::from(format!("/var/log/nginx/openpanel-{site}.{kind}.log"));
+    nginx::tail_file(&path, lines.clamp(1, 2000)).await
+}
+
+/// 面板系统日志（journald，仅 Linux systemd）
+pub async fn system_log(lines: u32) -> AppResult<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let out = tokio::process::Command::new("journalctl")
+            .args([
+                "-u",
+                "openpanel",
+                "-n",
+                &lines.clamp(1, 2000).to_string(),
+                "--no-pager",
+                "-o",
+                "short-iso",
+            ])
+            .output()
+            .await
+            .map_err(|e| crate::error::AppError::BadRequest(format!("执行 journalctl 失败: {e}")))?;
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = lines;
+        Err(crate::error::AppError::BadRequest(
+            "系统日志仅支持 Linux systemd 环境".into(),
+        ))
+    }
 }

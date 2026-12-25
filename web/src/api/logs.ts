@@ -18,4 +18,9 @@ export const logsApi = {
     if (params.keyword) query.set('keyword', params.keyword);
     return api.get<LogListResponse>(`/logs?${query.toString()}`);
   },
+  website: (site: string, kind: 'access' | 'error', lines = 200) =>
+    api.get<string>(
+      `/logs/website?site=${encodeURIComponent(site)}&kind=${kind}&lines=${lines}`,
+    ),
+  system: (lines = 300) => api.get<string>(`/logs/system?lines=${lines}`),
 };

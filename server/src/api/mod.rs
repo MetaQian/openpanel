@@ -108,6 +108,8 @@ pub fn router(state: AppState) -> Router {
                 .route("/ports", get(process::ports)),
         )
         .route("/logs", get(logs::list))
+        .route("/logs/website", get(logs::website))
+        .route("/logs/system", get(logs::system))
         .nest(
             "/firewall",
             Router::new()

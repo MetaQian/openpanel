@@ -37,6 +37,35 @@ pub struct LogQuery {
     pub page_size: u32,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebsiteLogQuery {
+    pub site: String,
+    /// access | error
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    #[serde(default = "default_lines")]
+    pub lines: u32,
+}
+
+fn default_kind() -> String {
+    "access".into()
+}
+fn default_lines() -> u32 {
+    200
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemLogQuery {
+    #[serde(default = "default_sys_lines")]
+    pub lines: u32,
+}
+
+fn default_sys_lines() -> u32 {
+    300
+}
+
 fn default_page() -> u32 {
     1
 }
