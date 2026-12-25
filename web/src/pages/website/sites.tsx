@@ -13,6 +13,7 @@ import {
   Table,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd';
@@ -32,7 +33,17 @@ export default function SitesPage() {
 
   // 创建弹窗
   const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', domain: '', kind: 'static', remarks: '' });
+  const [form, setForm] = useState({
+    kind: 'static',
+    mainDomain: '',
+    otherDomains: '',
+    codeName: '',
+    proxyPass: '',
+    listenIpv6: false,
+    sslCertId: undefined as number | undefined,
+    remarks: '',
+  });
+  const [codeTouched, setCodeTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // 设置抽屉
@@ -47,6 +58,7 @@ export default function SitesPage() {
     sslCertId: null as number | null,
     rewrite: '',
     denyIps: '',
+    listenIpv6: false,
   });
   const [saving, setSaving] = useState(false);
 
@@ -91,6 +103,7 @@ export default function SitesPage() {
       sslCertId: site.sslCertId,
       rewrite: site.rewrite,
       denyIps: site.denyIps,
+      listenIpv6: site.listenIpv6,
     });
     setLogsText(null);
     setConfText(null);
@@ -109,6 +122,7 @@ export default function SitesPage() {
         sslCertId: draft.sslCertId,
         rewrite: draft.rewrite,
         denyIps: draft.denyIps,
+        listenIpv6: draft.listenIpv6,
       });
       message.success('设置已保存');
       setEditSite(updated);
@@ -121,17 +135,42 @@ export default function SitesPage() {
   };
 
   const create = async () => {
+    const main = form.mainDomain.trim();
+    const others = form.otherDomains.trim();
+    const name = form.codeName.trim();
+    if (!main || !name) {
+      message.warning('请填写主域名与代号');
+      return;
+    }
+    if (form.kind === 'proxy' && !form.proxyPass.trim()) {
+      message.warning('请填写代理地址');
+      return;
+    }
     setSubmitting(true);
     try {
+      const domain = [main, others].filter(Boolean).join(', ');
       await nginxApi.createSite({
-        name: form.name.trim(),
-        domain: form.domain.trim(),
+        name,
+        domain,
         kind: form.kind,
+        proxyPass: form.kind === 'proxy' ? form.proxyPass.trim() : undefined,
+        listenIpv6: form.listenIpv6,
+        sslCertId: form.sslCertId,
         remarks: form.remarks.trim(),
       });
       message.success('网站已创建');
       setCreateOpen(false);
-      setForm({ name: '', domain: '', kind: 'static', remarks: '' });
+      setCodeTouched(false);
+      setForm({
+        kind: 'static',
+        mainDomain: '',
+        otherDomains: '',
+        codeName: '',
+        proxyPass: '',
+        listenIpv6: false,
+        sslCertId: undefined,
+        remarks: '',
+      });
       void load();
     } catch {
       // 已提示
@@ -326,6 +365,13 @@ export default function SitesPage() {
                 <Switch
                   checked={editSite.defaultSite}
                   onChange={() => void toggleDefault(editSite)}
+                />
+              </Space>
+              <Space>
+                <Typography.Text type="secondary">监听 IPv6</Typography.Text>
+                <Switch
+                  checked={draft.listenIpv6}
+                  onChange={(v) => setDraft({ ...draft, listenIpv6: v })}
                 />
               </Space>
             </Space>
@@ -580,29 +626,105 @@ export default function SitesPage() {
         confirmLoading={submitting}
         destroyOnHidden
       >
-        <Space direction="vertical" size={10} style={{ width: '100%' }}>
-          <Input
-            placeholder="站点名称（小写字母、数字、-）"
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-          />
-          <Input
-            placeholder="主域名，如 example.com（多个用逗号分隔）"
-            value={form.domain}
-            onChange={(e) => setForm({ ...form, domain: e.target.value })}
-          />
-          <Radio.Group
-            value={form.kind}
-            onChange={(e) => setForm({ ...form, kind: e.target.value })}
-          >
-            <Radio value="static">静态站</Radio>
-            <Radio value="proxy">反向代理</Radio>
-          </Radio.Group>
-          <Input
-            placeholder="备注（可选）"
-            value={form.remarks}
-            onChange={(e) => setForm({ ...form, remarks: e.target.value })}
-          />
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <div>
+            <Typography.Text type="secondary">网站类型</Typography.Text>
+            <div style={{ marginTop: 4 }}>
+              <Radio.Group
+                value={form.kind}
+                onChange={(e) => setForm({ ...form, kind: e.target.value })}
+              >
+                <Radio value="static">静态站</Radio>
+                <Radio value="proxy">反向代理</Radio>
+                <Tooltip title="运行环境模块开发中">
+                  <Radio disabled value="runtime">运行环境</Radio>
+                </Tooltip>
+                <Tooltip title="应用商店一键部署开发中">
+                  <Radio disabled value="app">一键部署</Radio>
+                </Tooltip>
+                <Tooltip title="子网站开发中">
+                  <Radio disabled value="sub">子网站</Radio>
+                </Tooltip>
+                <Tooltip title="TCP/UDP 代理开发中">
+                  <Radio disabled value="tcp">TCP/UDP 代理</Radio>
+                </Tooltip>
+              </Radio.Group>
+            </div>
+          </div>
+          <div>
+            <Typography.Text type="secondary">主域名</Typography.Text>
+            <Input
+              placeholder="如 example.com"
+              value={form.mainDomain}
+              onChange={(e) => {
+                const mainDomain = e.target.value;
+                setForm({
+                  ...form,
+                  mainDomain,
+                  // 代号默认取域名首段，用户改过则不再覆盖
+                  codeName: codeTouched
+                    ? form.codeName
+                    : mainDomain.split(/[\s,.]+/)[0] || '',
+                });
+              }}
+              style={{ marginTop: 4 }}
+            />
+          </div>
+          <div>
+            <Typography.Text type="secondary">其他域名（可选）</Typography.Text>
+            <Input
+              placeholder="多个用逗号分隔"
+              value={form.otherDomains}
+              onChange={(e) => setForm({ ...form, otherDomains: e.target.value })}
+              style={{ marginTop: 4 }}
+            />
+          </div>
+          <div>
+            <Typography.Text type="secondary">代号（网站目录名，小写字母、数字、-）</Typography.Text>
+            <Input
+              value={form.codeName}
+              onChange={(e) => {
+                setCodeTouched(true);
+                setForm({ ...form, codeName: e.target.value });
+              }}
+              style={{ marginTop: 4 }}
+            />
+          </div>
+          {form.kind === 'proxy' && (
+            <div>
+              <Typography.Text type="secondary">代理地址</Typography.Text>
+              <Input
+                placeholder="http://127.0.0.1:8090"
+                value={form.proxyPass}
+                onChange={(e) => setForm({ ...form, proxyPass: e.target.value })}
+                style={{ marginTop: 4 }}
+              />
+            </div>
+          )}
+          <Space>
+            <Typography.Text type="secondary">监听 IPv6</Typography.Text>
+            <Switch
+              checked={form.listenIpv6}
+              onChange={(v) => setForm({ ...form, listenIpv6: v })}
+            />
+            <Typography.Text type="secondary">启用 HTTPS</Typography.Text>
+            <Select
+              style={{ width: 200 }}
+              placeholder="选择证书（可选）"
+              allowClear
+              value={form.sslCertId}
+              onChange={(v) => setForm({ ...form, sslCertId: v })}
+              options={certs.map((c) => ({ value: c.id, label: c.name }))}
+            />
+          </Space>
+          <div>
+            <Typography.Text type="secondary">备注（可选）</Typography.Text>
+            <Input
+              value={form.remarks}
+              onChange={(e) => setForm({ ...form, remarks: e.target.value })}
+              style={{ marginTop: 4 }}
+            />
+          </div>
         </Space>
       </Modal>
 

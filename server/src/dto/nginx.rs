@@ -22,6 +22,8 @@ pub struct Website {
     pub rewrite: String,
     /// 访问限制：IP 黑名单（每行一个）
     pub deny_ips: String,
+    /// 是否监听 IPv6
+    pub listen_ipv6: bool,
 }
 
 /// 网站更新请求（None 表示不修改）
@@ -45,6 +47,8 @@ pub struct WebsiteUpdateRequest {
     pub rewrite: Option<String>,
     #[serde(default)]
     pub deny_ips: Option<String>,
+    #[serde(default)]
+    pub listen_ipv6: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -60,6 +64,12 @@ pub struct WebsiteCreateRequest {
     /// proxy 类型的上游地址（http:// 或 https://）
     #[serde(default)]
     pub proxy_pass: Option<String>,
+    /// 监听 IPv6
+    #[serde(default)]
+    pub listen_ipv6: bool,
+    /// 创建时绑定证书（可选）
+    #[serde(default)]
+    pub ssl_cert_id: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]

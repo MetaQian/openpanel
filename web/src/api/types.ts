@@ -347,6 +347,7 @@ export interface Website {
   sslCertName: string | null;
   rewrite: string;
   denyIps: string;
+  listenIpv6: boolean;
 }
 
 export interface NginxStatus {

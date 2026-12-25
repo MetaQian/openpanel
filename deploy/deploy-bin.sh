@@ -23,6 +23,9 @@ echo "==> 构建前端"
 (cd "$ROOT_DIR/web" && npm run build)
 
 echo "==> 交叉编译后端 (${TARGET_TRIPLE})"
+# sqlx::migrate! 在宏展开时读取 migrations 目录，但 cargo 不追踪宏读取的文件，
+# touch 触发重编译以确保新迁移被嵌入二进制
+touch "$ROOT_DIR/server/src/db/mod.rs"
 (cd "$ROOT_DIR/server" && cargo zigbuild --release --target "$TARGET_TRIPLE")
 
 echo "==> 上传产物到 ${TARGET}:${REMOTE_DIR}"

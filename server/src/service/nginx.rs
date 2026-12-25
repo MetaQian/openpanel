@@ -64,14 +64,14 @@ pub async fn status() -> AppResult<NginxStatus> {
 
 const LIST_SITES_SQL: &str = "SELECT w.id, w.name, w.domain, w.kind, w.root, w.proxy_pass,
        w.created_at, w.remarks, w.default_site, w.force_https, w.ssl_cert_id,
-       w.rewrite, w.deny_ips, c.name AS ssl_cert_name
+       w.rewrite, w.deny_ips, w.listen_ipv6, c.name AS ssl_cert_name
   FROM websites w
   LEFT JOIN nginx_certs c ON c.id = w.ssl_cert_id
  ORDER BY w.id";
 
 const GET_SITE_SQL: &str = "SELECT w.id, w.name, w.domain, w.kind, w.root, w.proxy_pass,
        w.created_at, w.remarks, w.default_site, w.force_https, w.ssl_cert_id,
-       w.rewrite, w.deny_ips, c.name AS ssl_cert_name
+       w.rewrite, w.deny_ips, w.listen_ipv6, c.name AS ssl_cert_name
   FROM websites w
   LEFT JOIN nginx_certs c ON c.id = w.ssl_cert_id
  WHERE w.id = ?";
@@ -183,11 +183,16 @@ fn location_block(site: &Website) -> String {
 fn generate_conf(site: &Website, cert: Option<&NginxCertRow>) -> String {
     let names = server_names(&site.domain);
     let default_listen = if site.default_site { " default_server" } else { "" };
+    let v6 = if site.listen_ipv6 {
+        "    listen [::]:80;\n"
+    } else {
+        ""
+    };
     let mut out = String::new();
 
     // 80 端口 server
     out.push_str(&format!(
-        "server {{\n    listen 80{default_listen};\n    server_name {names};\n\n"
+        "server {{\n    listen 80{default_listen};\n{v6}    server_name {names};\n\n"
     ));
     out.push_str(&log_lines(&site.name, "    "));
     out.push('\n');
@@ -203,9 +208,14 @@ fn generate_conf(site: &Website, cert: Option<&NginxCertRow>) -> String {
     // 443 端口 server（绑定证书时）
     if let Some(cert) = cert {
         out.push_str(&format!(
-            "\nserver {{\n    listen 443 ssl;\n    server_name {names};\n\n    ssl_certificate {cert};\n    ssl_certificate_key {key};\n    ssl_protocols TLSv1.2 TLSv1.3;\n\n",
+            "\nserver {{\n    listen 443 ssl;\n{v6_443}    server_name {names};\n\n    ssl_certificate {cert};\n    ssl_certificate_key {key};\n    ssl_protocols TLSv1.2 TLSv1.3;\n\n",
             cert = cert.cert_path,
             key = cert.key_path,
+            v6_443 = if site.listen_ipv6 {
+                "    listen [::]:443 ssl;\n"
+            } else {
+                ""
+            },
         ));
         out.push_str(&log_lines(&site.name, "    "));
         out.push('\n');
@@ -307,13 +317,16 @@ pub async fn create_site(
     };
 
     let id = sqlx::query(
-        "INSERT INTO websites (name, domain, kind, root, proxy_pass) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO websites (name, domain, kind, root, proxy_pass, listen_ipv6, ssl_cert_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&req.name)
     .bind(&req.domain)
     .bind(&req.kind)
     .bind(&root)
     .bind(&proxy_pass)
+    .bind(req.listen_ipv6)
+    .bind(req.ssl_cert_id)
     .execute(pool)
     .await
     .map_err(|e| {
@@ -326,6 +339,21 @@ pub async fn create_site(
     .last_insert_rowid();
 
     let site = get_site(pool, id).await?;
+    // 创建时绑定的证书必须存在
+    if let Some(cert_id) = site.ssl_cert_id {
+        let exists: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM nginx_certs WHERE id = ?")
+            .bind(cert_id)
+            .fetch_one(pool)
+            .await?;
+        if exists.0 == 0 {
+            let _ = sqlx::query("DELETE FROM websites WHERE id = ?")
+                .bind(id)
+                .execute(pool)
+                .await;
+            let _ = tokio::fs::remove_file(&conf).await;
+            return Err(AppError::BadRequest("证书不存在".into()));
+        }
+    }
     let conf_err = match write_site_conf(pool, &site).await {
         Ok(()) => config_test().await.err(),
         Err(e) => Some(e),
@@ -414,10 +442,14 @@ pub async fn update_site(
     if let Some(deny) = &req.deny_ips {
         site.deny_ips = deny.clone();
     }
+    if let Some(v6) = req.listen_ipv6 {
+        site.listen_ipv6 = v6;
+    }
 
     sqlx::query(
         "UPDATE websites SET domain = ?, root = ?, proxy_pass = ?, remarks = ?,
-         force_https = ?, ssl_cert_id = ?, rewrite = ?, deny_ips = ? WHERE id = ?",
+         force_https = ?, ssl_cert_id = ?, rewrite = ?, deny_ips = ?, listen_ipv6 = ?
+         WHERE id = ?",
     )
     .bind(&site.domain)
     .bind(&site.root)
@@ -427,6 +459,7 @@ pub async fn update_site(
     .bind(site.ssl_cert_id)
     .bind(&site.rewrite)
     .bind(&site.deny_ips)
+    .bind(site.listen_ipv6)
     .bind(id)
     .execute(pool)
     .await?;
@@ -439,7 +472,8 @@ pub async fn update_site(
         // 回滚：恢复数据库与配置
         sqlx::query(
             "UPDATE websites SET domain = ?, root = ?, proxy_pass = ?, remarks = ?,
-             force_https = ?, ssl_cert_id = ?, rewrite = ?, deny_ips = ? WHERE id = ?",
+             force_https = ?, ssl_cert_id = ?, rewrite = ?, deny_ips = ?, listen_ipv6 = ?
+             WHERE id = ?",
         )
         .bind(&before.domain)
         .bind(&before.root)
@@ -449,6 +483,7 @@ pub async fn update_site(
         .bind(before.ssl_cert_id)
         .bind(&before.rewrite)
         .bind(&before.deny_ips)
+        .bind(before.listen_ipv6)
         .bind(id)
         .execute(pool)
         .await?;
@@ -478,8 +513,8 @@ pub async fn delete_site(pool: &SqlitePool, id: i64) -> AppResult<()> {
             let _ = tokio::fs::write(&conf, content).await;
         }
         sqlx::query(
-            "INSERT INTO websites (id, name, domain, kind, root, proxy_pass, created_at, remarks, default_site, force_https, ssl_cert_id, rewrite, deny_ips)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO websites (id, name, domain, kind, root, proxy_pass, created_at, remarks, default_site, force_https, ssl_cert_id, rewrite, deny_ips, listen_ipv6)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(site.id)
         .bind(&site.name)
@@ -494,6 +529,7 @@ pub async fn delete_site(pool: &SqlitePool, id: i64) -> AppResult<()> {
         .bind(site.ssl_cert_id)
         .bind(&site.rewrite)
         .bind(&site.deny_ips)
+        .bind(site.listen_ipv6)
         .execute(pool)
         .await?;
         return Err(e);
