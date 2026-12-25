@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use sqlx::SqlitePool;
 
@@ -11,16 +12,16 @@ use crate::error::{AppError, AppResult};
 use crate::service::{compose, firewall, tasks};
 
 fn param(
-    key: &'static str,
-    label: &'static str,
-    kind: &'static str,
-    default: Option<&'static str>,
+    key: &str,
+    label: &str,
+    kind: &str,
+    default: Option<&str>,
     required: bool,
 ) -> AppParam {
     AppParam {
-        key,
-        label,
-        kind,
+        key: key.to_string(),
+        label: label.to_string(),
+        kind: kind.to_string(),
         default: default.map(Into::into),
         options: Vec::new(),
         hint: None,
@@ -29,9 +30,9 @@ fn param(
     }
 }
 
-fn version_param(options: &[&'static str], default: &'static str) -> AppParam {
+fn version_param(options: &[&str], default: &str) -> AppParam {
     AppParam {
-        kind: "select",
+        kind: "select".to_string(),
         options: options.iter().map(|s| s.to_string()).collect(),
         ..param("IMAGE_VERSION", "版本", "select", Some(default), true)
     }
@@ -39,7 +40,7 @@ fn version_param(options: &[&'static str], default: &'static str) -> AppParam {
 
 fn restart_param() -> AppParam {
     AppParam {
-        kind: "select",
+        kind: "select".to_string(),
         options: vec![
             "unless-stopped".into(),
             "always".into(),
@@ -52,7 +53,7 @@ fn restart_param() -> AppParam {
 
 fn readonly_port(port: &'static str) -> AppParam {
     AppParam {
-        kind: "readonly",
+        kind: "readonly".to_string(),
         readonly: true,
         ..param("CONTAINER_PORT", "容器端口", "readonly", Some(port), false)
     }
@@ -63,10 +64,10 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
     vec![
         (
             AppMeta {
-                key: "nginx",
-                name: "Nginx",
-                description: "轻量 Web 服务器 / 静态站点",
-                category: "Web",
+                key: "nginx".into(),
+                name: "Nginx".into(),
+                description: "轻量 Web 服务器 / 静态站点".into(),
+                category: "Web".into(),
                 params: vec![
                     version_param(
                         &["stable-alpine", "mainline-alpine", "alpine"],
@@ -88,10 +89,10 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
         ),
         (
             AppMeta {
-                key: "redis",
-                name: "Redis",
-                description: "内存缓存 / 键值数据库",
-                category: "数据库",
+                key: "redis".into(),
+                name: "Redis".into(),
+                description: "内存缓存 / 键值数据库".into(),
+                category: "数据库".into(),
                 params: vec![
                     version_param(&["7-alpine", "7", "6-alpine"], "7-alpine"),
                     param("HOST_PORT", "主机端口", "text", Some("6379"), true),
@@ -111,10 +112,10 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
         ),
         (
             AppMeta {
-                key: "mysql",
-                name: "MySQL",
-                description: "关系型数据库 8.0",
-                category: "数据库",
+                key: "mysql".into(),
+                name: "MySQL".into(),
+                description: "关系型数据库 8.0".into(),
+                category: "数据库".into(),
                 params: vec![
                     version_param(&["8.0", "8.4"], "8.0"),
                     param("HOST_PORT", "主机端口", "text", Some("3306"), true),
@@ -134,10 +135,10 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
         ),
         (
             AppMeta {
-                key: "postgres",
-                name: "PostgreSQL",
-                description: "关系型数据库 16",
-                category: "数据库",
+                key: "postgres".into(),
+                name: "PostgreSQL".into(),
+                description: "关系型数据库 16".into(),
+                category: "数据库".into(),
                 params: vec![
                     version_param(&["16-alpine", "17-alpine"], "16-alpine"),
                     param("HOST_PORT", "主机端口", "text", Some("5432"), true),
@@ -157,10 +158,10 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
         ),
         (
             AppMeta {
-                key: "portainer",
-                name: "Portainer",
-                description: "容器管理 Web UI",
-                category: "工具",
+                key: "portainer".into(),
+                name: "Portainer".into(),
+                description: "容器管理 Web UI".into(),
+                category: "工具".into(),
                 params: vec![
                     version_param(&["stable", "lts"], "stable"),
                     param("HOST_PORT", "主机端口", "text", Some("9443"), true),
@@ -172,10 +173,10 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
         ),
         (
             AppMeta {
-                key: "uptime-kuma",
-                name: "Uptime Kuma",
-                description: "服务可用性监控",
-                category: "工具",
+                key: "uptime-kuma".into(),
+                name: "Uptime Kuma".into(),
+                description: "服务可用性监控".into(),
+                category: "工具".into(),
                 params: vec![
                     version_param(&["1", "latest"], "1"),
                     param("HOST_PORT", "主机端口", "text", Some("3001"), true),
@@ -195,8 +196,109 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
     ]
 }
 
-pub fn catalog() -> Vec<AppMeta> {
+// ---------------------------------------------------------------------------
+// 线上仓库（Cloudflare Worker）：远程目录 + 缓存
+// ---------------------------------------------------------------------------
+
+/// 远程应用（字段与 app.json 对齐）
+#[derive(Debug, Clone, serde::Deserialize)]
+struct RemoteApp {
+    key: String,
+    name: String,
+    description: String,
+    category: String,
+    #[serde(default)]
+    params: Vec<AppParam>,
+    compose: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct RemoteCatalog {
+    #[serde(default)]
+    apps: Vec<RemoteApp>,
+}
+
+struct RemoteCache {
+    fetched_at: std::time::Instant,
+    apps: Vec<RemoteApp>,
+}
+
+static REMOTE: OnceLock<Mutex<Option<RemoteCache>>> = OnceLock::new();
+const CACHE_TTL: Duration = Duration::from_secs(300);
+
+fn cache_slot() -> &'static Mutex<Option<RemoteCache>> {
+    REMOTE.get_or_init(Default::default)
+}
+
+/// 拉取远程目录（5 分钟缓存）；任何失败返回 None 由调用方回落内置模板
+pub async fn remote_apps(url: &str) -> Option<Vec<RemoteApp>> {
+    if let Some(cache) = cache_slot().lock().unwrap().as_ref() {
+        if cache.fetched_at.elapsed() < CACHE_TTL {
+            return Some(cache.apps.clone());
+        }
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .ok()?;
+    let resp = client
+        .get(format!("{}/api/apps", url.trim_end_matches('/')))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let catalog: RemoteCatalog = resp.json().await.ok()?;
+    if catalog.apps.is_empty() {
+        return None;
+    }
+    *cache_slot().lock().unwrap() = Some(RemoteCache {
+        fetched_at: std::time::Instant::now(),
+        apps: catalog.apps.clone(),
+    });
+    Some(catalog.apps)
+}
+
+fn remote_to_meta(app: &RemoteApp) -> AppMeta {
+    AppMeta {
+        key: app.key.clone(),
+        name: app.name.clone(),
+        description: app.description.clone(),
+        category: app.category.clone(),
+        params: app.params.clone(),
+    }
+}
+
+/// 应用目录：配置了线上仓库时优先远程，失败回落内置
+pub async fn catalog(registry_url: Option<&str>) -> Vec<AppMeta> {
+    if let Some(url) = registry_url {
+        if let Some(apps) = remote_apps(url).await {
+            tracing::info!("应用目录来自线上仓库: {} 个应用", apps.len());
+            return apps.iter().map(remote_to_meta).collect();
+        }
+        tracing::warn!("线上应用仓库不可用，回落内置模板");
+    }
     all_apps().into_iter().map(|(m, _)| m).collect()
+}
+
+/// 解析应用模板：远程优先，回落内置
+async fn resolve_app(
+    key: &str,
+    registry_url: Option<&str>,
+) -> AppResult<(AppMeta, String)> {
+    if let Some(url) = registry_url {
+        if let Some(apps) = remote_apps(url).await {
+            if let Some(app) = apps.iter().find(|a| a.key == key) {
+                return Ok((remote_to_meta(app), app.compose.clone()));
+            }
+        }
+    }
+    all_apps()
+        .into_iter()
+        .find(|(m, _)| m.key == key)
+        .map(|(m, y)| (m, y.to_string()))
+        .ok_or_else(|| AppError::BadRequest(format!("未知应用: {key}")))
 }
 
 /// 构建 .env 键值：模板参数 + 派生 PORT_BIND；校验模板占位符全部有值
@@ -212,7 +314,7 @@ fn build_env(
         }
         let value = req
             .params
-            .get(p.key)
+            .get(p.key.as_str())
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty())
             .or_else(|| p.default.clone())
@@ -249,7 +351,7 @@ fn env_content(meta: &AppMeta, env: &HashMap<String, String>, external: bool) ->
         if p.readonly {
             continue;
         }
-        if let Some(v) = env.get(p.key) {
+        if let Some(v) = env.get(p.key.as_str()) {
             lines.push(format!("{}={}", p.key, v));
         }
     }
@@ -285,11 +387,9 @@ pub async fn install(
     data_dir: &Path,
     tasks: &Arc<tasks::TaskStore>,
     req: &AppInstallRequest,
+    registry_url: Option<&str>,
 ) -> AppResult<String> {
-    let (meta, yaml) = all_apps()
-        .into_iter()
-        .find(|(m, _)| m.key == req.key)
-        .ok_or_else(|| AppError::BadRequest(format!("未知应用: {}", req.key)))?;
+    let (meta, yaml) = resolve_app(&req.key, registry_url).await?;
     let name = req.name.trim();
     let name_ok = !name.is_empty()
         && name.len() <= 64
@@ -309,10 +409,10 @@ pub async fn install(
         return Err(AppError::BadRequest("实例名称已存在".into()));
     }
 
-    let env = build_env(yaml, req, &meta)?;
+    let env = build_env(&yaml, req, &meta)?;
     // 先写 .env 再写 compose 文件：save_file 的 config 校验需要 .env 提供变量值
     compose::write_env(data_dir, name, &env_content(&meta, &env, req.external_access)).await?;
-    compose::save_file(data_dir, name, yaml).await?;
+    compose::save_file(data_dir, name, &yaml).await?;
 
     // 允许外部访问时放行防火墙端口
     if req.external_access {

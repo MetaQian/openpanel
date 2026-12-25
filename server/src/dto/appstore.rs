@@ -1,33 +1,40 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppParam {
-    pub key: &'static str,
-    pub label: &'static str,
+    pub key: String,
+    pub label: String,
     /// text | password | select | readonly
-    pub kind: &'static str,
+    pub kind: String,
     #[serde(default)]
     pub default: Option<String>,
     /// select 类型的可选项
-    #[serde(default)]
+    #[serde(default = "default_options")]
     pub options: Vec<String>,
     #[serde(default)]
     pub hint: Option<String>,
     /// 只读展示字段（不写入 .env）
-    #[serde(default)]
+    #[serde(default = "default_false")]
     pub readonly: bool,
     pub required: bool,
 }
 
-#[derive(Debug, Serialize)]
+fn default_options() -> Vec<String> {
+    Vec::new()
+}
+fn default_false() -> bool {
+    false
+}
+
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppMeta {
-    pub key: &'static str,
-    pub name: &'static str,
-    pub description: &'static str,
-    pub category: &'static str,
+    pub key: String,
+    pub name: String,
+    pub description: String,
+    pub category: String,
     pub params: Vec<AppParam>,
 }
 

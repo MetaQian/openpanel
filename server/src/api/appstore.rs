@@ -8,8 +8,13 @@ use crate::service::appstore;
 use crate::state::AppState;
 
 /// GET /api/v1/apps/catalog
-pub async fn catalog(_user: AuthUser) -> AppResult<Json<Vec<AppMeta>>> {
-    Ok(Json(appstore::catalog()))
+pub async fn catalog(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> AppResult<Json<Vec<AppMeta>>> {
+    Ok(Json(
+        appstore::catalog(state.config.apps_registry_url.as_deref()).await,
+    ))
 }
 
 /// GET /api/v1/apps/installed
@@ -26,7 +31,14 @@ pub async fn install(
     _user: AuthUser,
     Json(req): Json<AppInstallRequest>,
 ) -> AppResult<Json<String>> {
-    let task_id = appstore::install(&state.db, &state.config.data_dir, &state.tasks, &req).await?;
+    let task_id = appstore::install(
+        &state.db,
+        &state.config.data_dir,
+        &state.tasks,
+        &req,
+        state.config.apps_registry_url.as_deref(),
+    )
+    .await?;
     Ok(Json(task_id))
 }
 

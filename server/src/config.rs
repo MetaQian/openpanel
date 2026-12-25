@@ -17,6 +17,8 @@ pub struct Config {
     pub static_dir: Option<PathBuf>,
     /// 会话有效期（小时）
     pub session_ttl_hours: u64,
+    /// 应用商店线上仓库地址（如 Cloudflare Worker）；为空时使用内置模板
+    pub apps_registry_url: Option<String>,
     /// 监控历史保留天数
     pub monitor_retention_days: u64,
     /// JWT 签名密钥；为空时自动生成并保存到 {data_dir}/secret.key
@@ -34,6 +36,7 @@ impl Default for Config {
             static_dir: None,
             session_ttl_hours: 24,
             monitor_retention_days: 7,
+            apps_registry_url: None,
             jwt_secret: None,
         }
     }
@@ -76,6 +79,13 @@ impl Config {
         }
         if let Ok(v) = std::env::var("OPENPANEL_MONITOR_RETENTION_DAYS") {
             config.monitor_retention_days = v.parse().context("OPENPANEL_MONITOR_RETENTION_DAYS 不是合法数字")?;
+        }
+        if let Ok(v) = std::env::var("OPENPANEL_APPS_REGISTRY") {
+            config.apps_registry_url = if v.trim().is_empty() {
+                None
+            } else {
+                Some(v.trim().to_string())
+            };
         }
 
         // 默认静态资源目录：./web/dist（存在时启用）
