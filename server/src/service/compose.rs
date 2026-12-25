@@ -100,6 +100,8 @@ pub async fn save_file(data_dir: &Path, name: &str, content: &str) -> AppResult<
     }
     tokio::fs::create_dir_all(&dir).await?;
     let file = compose_file(&dir);
+    // 备份原内容：校验失败时回滚，避免编辑丢文件
+    let backup = tokio::fs::read_to_string(&file).await.ok();
     tokio::fs::write(&file, content).await?;
 
     let out = tokio::process::Command::new("docker")
@@ -116,7 +118,14 @@ pub async fn save_file(data_dir: &Path, name: &str, content: &str) -> AppResult<
         .await
         .map_err(|e| AppError::BadRequest(format!("执行 docker compose 失败: {e}")))?;
     if !out.status.success() {
-        let _ = tokio::fs::remove_file(&file).await;
+        match backup {
+            Some(prev) => {
+                let _ = tokio::fs::write(&file, prev).await;
+            }
+            None => {
+                let _ = tokio::fs::remove_file(&file).await;
+            }
+        }
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(AppError::BadRequest(if err.is_empty() {
             "编排文件校验失败".into()
@@ -125,6 +134,46 @@ pub async fn save_file(data_dir: &Path, name: &str, content: &str) -> AppResult<
         }));
     }
     Ok(())
+}
+
+/// 仅校验内容不落盘（临时文件 + config -q）
+pub async fn validate_content(data_dir: &Path, name: &str, content: &str) -> AppResult<()> {
+    if content.trim().is_empty() {
+        return Err(AppError::BadRequest("编排内容不能为空".into()));
+    }
+    let dir = project_dir(data_dir, name)?;
+    tokio::fs::create_dir_all(&dir).await?;
+    let tmp = dir.join(".validate-tmp.yml");
+    tokio::fs::write(&tmp, content).await?;
+    let out = tokio::process::Command::new("docker")
+        .args([
+            "compose",
+            "--project-directory",
+            &dir.to_string_lossy(),
+            "-f",
+            &tmp.to_string_lossy(),
+            "config",
+            "-q",
+        ])
+        .output()
+        .await
+        .map_err(|e| AppError::BadRequest(format!("执行 docker compose 失败: {e}")))?;
+    let _ = tokio::fs::remove_file(&tmp).await;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(AppError::BadRequest(if err.is_empty() {
+            "编排内容校验失败".into()
+        } else {
+            err
+        }));
+    }
+    Ok(())
+}
+
+/// 读取项目 .env
+pub async fn read_env(data_dir: &Path, name: &str) -> AppResult<String> {
+    let dir = project_dir(data_dir, name)?;
+    Ok(tokio::fs::read_to_string(dir.join(".env")).await.unwrap_or_default())
 }
 
 /// 写入项目 .env（compose 自动读取，变量占位符由此解析）

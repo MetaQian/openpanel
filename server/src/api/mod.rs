@@ -99,6 +99,11 @@ pub fn router(state: AppState) -> Router {
             "/compose/projects/{name}/file",
             get(compose::read_file).post(compose::update_file),
         )
+        .route("/compose/projects/{name}/validate", post(compose::validate))
+        .route(
+            "/compose/projects/{name}/env",
+            get(compose::get_env).post(compose::put_env),
+        )
         .route("/compose/projects/{name}/action", post(compose::action))
         .route("/compose/projects/{name}/logs", get(compose::logs))
         .route("/compose/projects/{name}", axum::routing::delete(compose::remove))

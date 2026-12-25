@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
+  Drawer,
   Input,
   Modal,
   Popconfirm,
   Space,
   Table,
+  Tabs,
   Tag,
   Typography,
   message,
@@ -37,7 +39,10 @@ export default function ComposePage() {
   const [newName, setNewName] = useState('');
   const [newContent, setNewContent] = useState(DEFAULT_YAML);
   const [editTarget, setEditTarget] = useState<string | null>(null);
-  const [editContent, setEditContent] = useState('');
+  const [editTab, setEditTab] = useState<'yaml' | 'env'>('yaml');
+  const [yamlContent, setYamlContent] = useState('');
+  const [envContent, setEnvContent] = useState('');
+  const [validating, setValidating] = useState(false);
   const [logsTarget, setLogsTarget] = useState<string | null>(null);
   const [logsText, setLogsText] = useState('');
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -72,21 +77,55 @@ export default function ComposePage() {
 
   const openEdit = async (name: string) => {
     try {
-      const content = await composeApi.readFile(name);
-      setEditContent(content);
+      const [yaml, env] = await Promise.all([
+        composeApi.readFile(name),
+        composeApi.readEnv(name),
+      ]);
+      setYamlContent(yaml);
+      setEnvContent(env);
+      setEditTab('yaml');
       setEditTarget(name);
     } catch {
       // 已提示
     }
   };
 
-  const saveEdit = async () => {
+  const validateYaml = async () => {
+    if (!editTarget) return;
+    setValidating(true);
+    try {
+      await composeApi.validate(editTarget, yamlContent);
+      message.success('编排校验通过');
+    } catch {
+      // 已提示
+    } finally {
+      setValidating(false);
+    }
+  };
+
+  const saveEdit = async (apply = false) => {
     if (!editTarget) return;
     try {
-      await composeApi.updateFile(editTarget, editContent);
+      await composeApi.updateFile(editTarget, yamlContent);
+      await composeApi.writeEnv(editTarget, envContent);
       message.success('编排已保存');
+      if (apply) {
+        const res = await composeApi.action(editTarget, 'up');
+        setTaskTitle(`编排 ${editTarget} 应用变更`);
+        setTaskId(res.taskId);
+      }
       setEditTarget(null);
       void load();
+    } catch {
+      // 已提示
+    }
+  };
+
+  const saveEnv = async () => {
+    if (!editTarget) return;
+    try {
+      await composeApi.writeEnv(editTarget, envContent);
+      message.success('环境变量已保存');
     } catch {
       // 已提示
     }
@@ -218,15 +257,20 @@ export default function ComposePage() {
         pagination={false}
       />
 
-      <Modal
+      <Drawer
         title="新建编排"
-        open={createOpen}
-        onOk={() => void create()}
-        onCancel={() => setCreateOpen(false)}
-        okText="创建"
-        cancelText="取消"
         width={720}
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
         destroyOnHidden
+        footer={
+          <Space style={{ float: 'right' }}>
+            <Button onClick={() => setCreateOpen(false)}>取消</Button>
+            <Button type="primary" onClick={() => void create()}>
+              创建
+            </Button>
+          </Space>
+        }
       >
         <Space direction="vertical" size={8} style={{ width: '100%' }}>
           <Input
@@ -237,31 +281,81 @@ export default function ComposePage() {
           <Input.TextArea
             value={newContent}
             onChange={(e) => setNewContent(e.target.value)}
-            autoSize={{ minRows: 12 }}
+            autoSize={{ minRows: 14 }}
             style={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 13 }}
           />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             保存时会执行 docker compose config 校验语法；文件存放于面板数据目录 compose/ 下。
           </Typography.Text>
         </Space>
-      </Modal>
+      </Drawer>
 
-      <Modal
-        title={`编排 YAML：${editTarget ?? ''}`}
+      <Drawer
+        title={`编排编辑：${editTarget ?? ''}`}
+        width={860}
         open={editTarget !== null}
-        onOk={() => void saveEdit()}
-        onCancel={() => setEditTarget(null)}
-        okText="保存"
-        cancelText="取消"
-        width={720}
+        onClose={() => setEditTarget(null)}
+        destroyOnHidden
+        footer={
+          <Space style={{ float: 'right' }}>
+            <Button onClick={() => setEditTarget(null)}>关闭</Button>
+            <Button onClick={() => void saveEdit(false)}>保存</Button>
+            <Button type="primary" onClick={() => void saveEdit(true)}>
+              保存并应用
+            </Button>
+          </Space>
+        }
       >
-        <Input.TextArea
-          value={editContent}
-          onChange={(e) => setEditContent(e.target.value)}
-          autoSize={{ minRows: 14 }}
-          style={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 13 }}
+        <Tabs
+          activeKey={editTab}
+          onChange={(k) => setEditTab(k as 'yaml' | 'env')}
+          items={[
+            {
+              key: 'yaml',
+              label: 'YAML',
+              children: (
+                <div>
+                  <Space style={{ marginBottom: 8 }}>
+                    <Button loading={validating} onClick={() => void validateYaml()}>
+                      校验 YAML
+                    </Button>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      校验通过 docker compose config 执行，不落盘
+                    </Typography.Text>
+                  </Space>
+                  <Input.TextArea
+                    value={yamlContent}
+                    onChange={(e) => setYamlContent(e.target.value)}
+                    autoSize={{ minRows: 18 }}
+                    style={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 13 }}
+                  />
+                </div>
+              ),
+            },
+            {
+              key: 'env',
+              label: '环境变量',
+              children: (
+                <div>
+                  <Space style={{ marginBottom: 8 }}>
+                    <Button onClick={() => void saveEnv()}>保存环境变量</Button>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      compose 占位符 {'${'}VAR{'}'} 由 .env 解析；修改后需重新应用生效
+                    </Typography.Text>
+                  </Space>
+                  <Input.TextArea
+                    value={envContent}
+                    onChange={(e) => setEnvContent(e.target.value)}
+                    autoSize={{ minRows: 18 }}
+                    placeholder="KEY=value"
+                    style={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 13 }}
+                  />
+                </div>
+              ),
+            },
+          ]}
         />
-      </Modal>
+      </Drawer>
 
       <Modal
         title={`编排日志：${logsTarget ?? ''}`}

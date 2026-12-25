@@ -46,6 +46,37 @@ pub async fn update_file(
     Ok(Json(()))
 }
 
+/// POST /api/v1/compose/projects/{name}/validate — 仅校验不落盘
+pub async fn validate(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(name): Path<String>,
+    Json(req): Json<ComposeSaveRequest>,
+) -> AppResult<Json<()>> {
+    compose::validate_content(&state.config.data_dir, &name, &req.content).await?;
+    Ok(Json(()))
+}
+
+/// GET /api/v1/compose/projects/{name}/env — 读取 .env
+pub async fn get_env(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(name): Path<String>,
+) -> AppResult<Json<String>> {
+    Ok(Json(compose::read_env(&state.config.data_dir, &name).await?))
+}
+
+/// POST /api/v1/compose/projects/{name}/env — 写入 .env
+pub async fn put_env(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(name): Path<String>,
+    Json(req): Json<ComposeSaveRequest>,
+) -> AppResult<Json<()>> {
+    compose::write_env(&state.config.data_dir, &name, &req.content).await?;
+    Ok(Json(()))
+}
+
 /// POST /api/v1/compose/projects/{name}/action
 pub async fn action(
     State(state): State<AppState>,
