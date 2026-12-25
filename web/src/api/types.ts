@@ -260,3 +260,64 @@ export interface TaskState {
   lines: string[];
   createdAt: string;
 }
+
+/** 系统信息 */
+export interface SystemInfo {
+  hostname: string;
+  osName: string;
+  osVersion: string;
+  kernel: string;
+  cpuModel: string;
+  cpuCores: number;
+  timezone: string;
+  ntp: string;
+}
+
+export interface SshStatus {
+  installed: boolean;
+  unit: string;
+  active: boolean;
+  port: number | null;
+  version: string | null;
+}
+
+export interface SshSession {
+  user: string;
+  tty: string;
+  from: string;
+  time: string;
+}
+
+export interface SshLogin {
+  user: string;
+  from: string;
+  time: string;
+}
+
+export interface InterfaceDto {
+  name: string;
+  ips: string[];
+  mac: string | null;
+}
+
+export interface NetworkInfoDto {
+  supported: boolean;
+  gateway: string;
+  interfaces: InterfaceDto[];
+}
+
+export interface DiskEntry {
+  name: string;
+  size: number;
+  kind: string;
+  fstype: string;
+  mountpoint: string;
+}
+
+export interface TrashEntry {
+  id: string;
+  name: string;
+  originalPath: string;
+  size: number;
+  trashedAt: string;
+}

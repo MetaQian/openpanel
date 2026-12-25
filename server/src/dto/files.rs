@@ -103,6 +103,12 @@ pub struct UploadQuery {
     pub overwrite: bool,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashIdRequest {
+    pub id: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadResponse {

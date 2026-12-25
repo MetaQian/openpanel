@@ -1,6 +1,6 @@
 import { api } from './client';
 import { useAuthStore } from '../stores/auth';
-import type { FileListResponse, ReadResponse } from './types';
+import type { FileListResponse, ReadResponse, TrashEntry } from './types';
 
 export interface ListParams {
   path: string;
@@ -72,4 +72,13 @@ export const filesApi = {
   chmod: (path: string, mode: string) => api.post<void>('/files/chmod', { path, mode }),
   upload: uploadFiles,
   download: downloadFile,
+  compress: (paths: string[], dest?: string) =>
+    api.post<{ archive: string }>('/files/archive/compress', { paths, dest }),
+  extract: (archive: string, dest?: string) =>
+    api.post<void>('/files/archive/extract', { archive, dest }),
+  trashList: () => api.get<TrashEntry[]>('/files/trash'),
+  trashMove: (paths: string[]) => api.post<void>('/files/trash', { paths }),
+  trashRestore: (id: string) => api.post<void>('/files/trash/restore', { id }),
+  trashDelete: (id: string) => api.post<void>('/files/trash/delete', { id }),
+  trashEmpty: () => api.post<void>('/files/trash/empty'),
 };

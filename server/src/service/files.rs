@@ -1,7 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 use std::os::unix::fs::MetadataExt;
 
-use crate::dto::{FileEntry, FileListResponse};
+use crate::dto::{FileEntry, FileListResponse, TrashEntry};
 use crate::error::{AppError, AppResult};
 
 /// 在线编辑的文件大小上限（2MB）
@@ -203,4 +203,179 @@ fn human_size(bytes: u64) -> String {
         i += 1;
     }
     format!("{value:.1} {}", UNITS[i])
+}
+
+// ---------------------------------------------------------------------------
+// 回收站：data_dir/trash/<id>/{meta.json, item...}
+// ---------------------------------------------------------------------------
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct TrashMeta {
+    original_path: String,
+    name: String,
+    trashed_at: String,
+}
+
+fn trash_root(data_dir: &Path) -> PathBuf {
+    data_dir.join("trash")
+}
+
+/// 将路径移入回收站，返回回收站条目 id 列表
+pub async fn trash_paths(paths: &[PathBuf], data_dir: &Path) -> AppResult<Vec<String>> {
+    let root = trash_root(data_dir);
+    tokio::fs::create_dir_all(&root).await?;
+    let mut ids = Vec::new();
+    for path in paths {
+        ensure_not_critical(path)?;
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .ok_or_else(|| AppError::BadRequest(format!("非法路径: {}", path.display())))?;
+        let id = format!(
+            "{}-{}",
+            chrono::Utc::now().timestamp_millis(),
+            sanitize_component(&name)?
+        );
+        let entry_dir = root.join(&id);
+        tokio::fs::create_dir_all(&entry_dir).await?;
+        let item = entry_dir.join("item");
+        // 同文件系统 rename；跨设备回退为复制
+        if tokio::fs::rename(path, &item).await.is_err() {
+            copy_recursive(path, &item).await?;
+            remove_recursive(path).await?;
+        }
+        let meta = TrashMeta {
+            original_path: path.to_string_lossy().into_owned(),
+            name: name.clone(),
+            trashed_at: chrono::Utc::now().to_rfc3339(),
+        };
+        tokio::fs::write(entry_dir.join("meta.json"), serde_json::to_vec(&meta)?).await?;
+        ids.push(id);
+    }
+    Ok(ids)
+}
+
+pub async fn trash_list(data_dir: &Path) -> AppResult<Vec<TrashEntry>> {
+    let root = trash_root(data_dir);
+    let mut entries = Vec::new();
+    let mut rd = match tokio::fs::read_dir(&root).await {
+        Ok(rd) => rd,
+        Err(_) => return Ok(entries),
+    };
+    while let Some(ent) = rd.next_entry().await? {
+        let id = ent.file_name().to_string_lossy().into_owned();
+        let Ok(meta_bytes) = tokio::fs::read(ent.path().join("meta.json")).await else {
+            continue;
+        };
+        let Ok(meta) = serde_json::from_slice::<TrashMeta>(&meta_bytes) else {
+            continue;
+        };
+        let size = dir_size(&ent.path().join("item")).await.unwrap_or(0);
+        entries.push(TrashEntry {
+            id,
+            name: meta.name,
+            original_path: meta.original_path,
+            size,
+            trashed_at: meta.trashed_at,
+        });
+    }
+    entries.sort_by(|a, b| b.trashed_at.cmp(&a.trashed_at));
+    Ok(entries)
+}
+
+pub async fn trash_restore(id: &str, data_dir: &Path) -> AppResult<()> {
+    let safe_id = sanitize_component(id)?;
+    let entry_dir = trash_root(data_dir).join(safe_id);
+    let Ok(meta_bytes) = tokio::fs::read(entry_dir.join("meta.json")).await else {
+        return Err(AppError::BadRequest("回收站条目不存在".into()));
+    };
+    let meta: TrashMeta = serde_json::from_slice(&meta_bytes)?;
+    let original = PathBuf::from(&meta.original_path);
+    if original.exists() {
+        return Err(AppError::BadRequest(format!(
+            "原路径已存在: {}",
+            meta.original_path
+        )));
+    }
+    if let Some(parent) = original.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    move_into(&entry_dir.join("item"), &original).await?;
+    let _ = tokio::fs::remove_dir_all(&entry_dir).await;
+    Ok(())
+}
+
+pub async fn trash_delete(id: &str, data_dir: &Path) -> AppResult<()> {
+    let safe_id = sanitize_component(id)?;
+    let entry_dir = trash_root(data_dir).join(safe_id);
+    if !entry_dir.exists() {
+        return Err(AppError::BadRequest("回收站条目不存在".into()));
+    }
+    tokio::fs::remove_dir_all(entry_dir).await?;
+    Ok(())
+}
+
+pub async fn trash_empty(data_dir: &Path) -> AppResult<()> {
+    let root = trash_root(data_dir);
+    if root.exists() {
+        tokio::fs::remove_dir_all(&root).await?;
+    }
+    tokio::fs::create_dir_all(&root).await?;
+    Ok(())
+}
+
+fn sanitize_component(name: &str) -> AppResult<String> {
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\\') {
+        return Err(AppError::BadRequest(format!("非法名称: {name}")));
+    }
+    Ok(name.into())
+}
+
+async fn move_into(from: &Path, to: &Path) -> AppResult<()> {
+    if tokio::fs::rename(from, to).await.is_err() {
+        copy_recursive(from, to).await?;
+        remove_recursive(from).await?;
+    }
+    Ok(())
+}
+
+async fn copy_recursive(from: &Path, to: &Path) -> AppResult<()> {
+    let meta = tokio::fs::symlink_metadata(from).await?;
+    if meta.is_dir() {
+        tokio::fs::create_dir_all(to).await?;
+        let mut rd = tokio::fs::read_dir(from).await?;
+        while let Some(ent) = rd.next_entry().await? {
+            Box::pin(copy_recursive(&ent.path(), &to.join(ent.file_name()))).await?;
+        }
+    } else if meta.is_symlink() {
+        let target = tokio::fs::read_link(from).await?;
+        let _ = tokio::fs::remove_file(to).await;
+        tokio::fs::symlink(target, to).await?;
+    } else {
+        tokio::fs::copy(from, to).await?;
+    }
+    Ok(())
+}
+
+async fn remove_recursive(path: &Path) -> AppResult<()> {
+    let meta = tokio::fs::symlink_metadata(path).await?;
+    if meta.is_dir() {
+        tokio::fs::remove_dir_all(path).await?;
+    } else {
+        tokio::fs::remove_file(path).await?;
+    }
+    Ok(())
+}
+
+async fn dir_size(path: &Path) -> AppResult<u64> {
+    let meta = tokio::fs::symlink_metadata(path).await?;
+    if !meta.is_dir() {
+        return Ok(meta.len());
+    }
+    let mut total = 0u64;
+    let mut rd = tokio::fs::read_dir(path).await?;
+    while let Some(ent) = rd.next_entry().await? {
+        total += Box::pin(dir_size(&ent.path())).await.unwrap_or(0);
+    }
+    Ok(total)
 }

@@ -6,12 +6,13 @@ use axum::Json;
 use tokio_util::io::ReaderStream;
 
 use crate::dto::{
-    ChmodRequest, DeleteRequest, ListQuery, PathQuery, PathRequest, ReadResponse, RenameRequest,
-    UploadQuery, UploadResponse, WriteRequest,
+    ArchiveCompressRequest, ArchiveCompressResponse, ArchiveExtractRequest, ChmodRequest,
+    DeleteRequest, ListQuery, PathQuery, PathRequest, ReadResponse, RenameRequest, TrashEntry,
+    TrashIdRequest, UploadQuery, UploadResponse, WriteRequest,
 };
 use crate::error::{AppError, AppResult};
 use crate::middleware::auth::AuthUser;
-use crate::service::files;
+use crate::service::{archive, files};
 use crate::state::AppState;
 
 /// GET /api/v1/files/list
@@ -123,6 +124,98 @@ pub async fn upload(
     }
     tracing::info!(count = saved.len(), dir = %dir.display(), "用户上传文件");
     Ok(Json(UploadResponse { saved }))
+}
+
+/// POST /api/v1/files/archive/compress
+pub async fn compress(
+    _user: AuthUser,
+    Json(req): Json<ArchiveCompressRequest>,
+) -> AppResult<Json<ArchiveCompressResponse>> {
+    let paths: Vec<std::path::PathBuf> = req
+        .paths
+        .iter()
+        .map(|p| files::normalize_path(p))
+        .collect::<AppResult<Vec<_>>>()?;
+    let dest = match &req.dest {
+        Some(d) => files::normalize_path(d)?,
+        None => paths
+            .first()
+            .and_then(|p| p.parent())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("/")),
+    };
+    let archive_path = archive::compress(&paths, &dest).await?;
+    tracing::info!(archive = %archive_path.display(), "打包文件");
+    Ok(Json(ArchiveCompressResponse {
+        archive: archive_path.to_string_lossy().into_owned(),
+    }))
+}
+
+/// POST /api/v1/files/archive/extract
+pub async fn extract(
+    _user: AuthUser,
+    Json(req): Json<ArchiveExtractRequest>,
+) -> AppResult<Json<()>> {
+    let archive_path = files::normalize_path(&req.archive)?;
+    let dest = match &req.dest {
+        Some(d) => Some(files::normalize_path(d)?),
+        None => None,
+    };
+    archive::extract(&archive_path, dest.as_deref()).await?;
+    tracing::info!(archive = %archive_path.display(), "解压归档");
+    Ok(Json(()))
+}
+
+/// GET /api/v1/files/trash — 回收站列表
+pub async fn trash_list(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> AppResult<Json<Vec<TrashEntry>>> {
+    Ok(Json(files::trash_list(&state.config.data_dir).await?))
+}
+
+/// POST /api/v1/files/trash — 移入回收站
+pub async fn trash_move(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Json(req): Json<DeleteRequest>,
+) -> AppResult<Json<()>> {
+    let paths: Vec<std::path::PathBuf> = req
+        .paths
+        .iter()
+        .map(|p| files::normalize_path(p))
+        .collect::<AppResult<Vec<_>>>()?;
+    files::trash_paths(&paths, &state.config.data_dir).await?;
+    Ok(Json(()))
+}
+
+/// POST /api/v1/files/trash/restore
+pub async fn trash_restore(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Json(req): Json<TrashIdRequest>,
+) -> AppResult<Json<()>> {
+    files::trash_restore(&req.id, &state.config.data_dir).await?;
+    Ok(Json(()))
+}
+
+/// POST /api/v1/files/trash/delete — 彻底删除
+pub async fn trash_delete(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Json(req): Json<TrashIdRequest>,
+) -> AppResult<Json<()>> {
+    files::trash_delete(&req.id, &state.config.data_dir).await?;
+    Ok(Json(()))
+}
+
+/// POST /api/v1/files/trash/empty — 清空回收站
+pub async fn trash_empty(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> AppResult<Json<()>> {
+    files::trash_empty(&state.config.data_dir).await?;
+    Ok(Json(()))
 }
 
 /// GET /api/v1/files/download?path=...（文件直传；目录打包为 tar.gz）

@@ -52,6 +52,12 @@ impl From<std::io::Error> for AppError {
     }
 }
 
+impl From<serde_json::Error> for AppError {
+    fn from(err: serde_json::Error) -> Self {
+        AppError::Internal(err.into())
+    }
+}
+
 impl AppError {
     fn parts(&self) -> (StatusCode, i32) {
         match self {

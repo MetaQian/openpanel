@@ -12,6 +12,8 @@ pub mod firewall;
 pub mod guide;
 pub mod logs;
 pub mod process;
+pub mod ssh;
+pub mod system;
 pub mod files;
 pub mod dashboard;
 
@@ -49,6 +51,21 @@ pub fn router(state: AppState) -> Router {
                 )
                 .route("/download", get(files::download)),
         )
+        .route("/files/archive/compress", post(files::compress))
+        .route("/files/archive/extract", post(files::extract))
+        .route("/files/trash", get(files::trash_list).post(files::trash_move))
+        .route("/files/trash/restore", post(files::trash_restore))
+        .route("/files/trash/delete", post(files::trash_delete))
+        .route("/files/trash/empty", post(files::trash_empty))
+        .route("/system/info", get(system::info))
+        .route("/system/hostname", post(system::set_hostname))
+        .route("/system/timezone", post(system::set_timezone))
+        .route("/system/network", get(system::network))
+        .route("/system/disks", get(system::disks))
+        .route("/ssh/status", get(ssh::status))
+        .route("/ssh/sessions", get(ssh::sessions))
+        .route("/ssh/logins", get(ssh::logins))
+        .route("/ssh/restart", post(ssh::restart))
         .nest(
             "/process",
             Router::new()

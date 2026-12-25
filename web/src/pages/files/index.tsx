@@ -26,12 +26,14 @@ import {
   FileOutlined,
   FolderAddOutlined,
   FolderOutlined,
+  FolderOpenOutlined,
+  RestOutlined,
   ReloadOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { filesApi } from '../../api/files';
-import type { FileEntry, FileListResponse } from '../../api/types';
+import type { FileEntry, FileListResponse, TrashEntry } from '../../api/types';
 import { formatBytes } from '../../utils/format';
 
 function dirname(path: string): string {
@@ -69,6 +71,9 @@ export default function FilesPage() {
   const [chmodTarget, setChmodTarget] = useState<FileEntry | null>(null);
   const [chmodValue, setChmodValue] = useState('');
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [trashItems, setTrashItems] = useState<TrashEntry[]>([]);
+  const [trashLoading, setTrashLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -162,10 +167,78 @@ export default function FilesPage() {
     }
   };
 
+  // 删除 = 移入回收站
   const handleDelete = async (paths: string[]) => {
     try {
-      await filesApi.remove(paths);
-      message.success('删除成功');
+      await filesApi.trashMove(paths);
+      message.success('已移入回收站');
+      void load();
+    } catch {
+      // 已提示
+    }
+  };
+
+  const loadTrash = useCallback(async () => {
+    setTrashLoading(true);
+    try {
+      setTrashItems(await filesApi.trashList());
+    } catch {
+      // 已提示
+    } finally {
+      setTrashLoading(false);
+    }
+  }, []);
+
+  const openTrash = () => {
+    setTrashOpen(true);
+    void loadTrash();
+  };
+
+  const restoreTrash = async (id: string) => {
+    try {
+      await filesApi.trashRestore(id);
+      message.success('已恢复');
+      void loadTrash();
+      void load();
+    } catch {
+      // 已提示
+    }
+  };
+
+  const deleteTrash = async (id: string) => {
+    try {
+      await filesApi.trashDelete(id);
+      message.success('已彻底删除');
+      void loadTrash();
+    } catch {
+      // 已提示
+    }
+  };
+
+  const emptyTrash = async () => {
+    try {
+      await filesApi.trashEmpty();
+      message.success('回收站已清空');
+      void loadTrash();
+    } catch {
+      // 已提示
+    }
+  };
+
+  const compressSelected = async () => {
+    try {
+      const res = await filesApi.compress(selected, path);
+      message.success(`已压缩为 ${res.archive.split('/').pop()}`);
+      void load();
+    } catch {
+      // 已提示
+    }
+  };
+
+  const extractEntry = async (entry: FileEntry) => {
+    try {
+      await filesApi.extract(entry.path, path);
+      message.success('解压完成');
       void load();
     } catch {
       // 已提示
@@ -274,7 +347,7 @@ export default function FilesPage() {
     {
       title: '操作',
       key: 'actions',
-      width: 260,
+      width: 320,
       render: (_, row) => (
         <Space size={0}>
           {!row.isDir && (
@@ -285,6 +358,11 @@ export default function FilesPage() {
               onClick={() => void openEditor(row)}
             >
               编辑
+            </Button>
+          )}
+          {!row.isDir && isArchive(row.name) && (
+            <Button type="link" size="small" onClick={() => void extractEntry(row)}>
+              解压
             </Button>
           )}
           <Button
@@ -381,9 +459,9 @@ export default function FilesPage() {
           </Space>
           {selected.length > 0 && (
             <Popconfirm
-              title={`确定删除选中的 ${selected.length} 项？`}
+              title={`将选中的 ${selected.length} 项移入回收站？`}
               onConfirm={() => void handleDelete(selected)}
-              okText="删除"
+              okText="移入回收站"
               okButtonProps={{ danger: true }}
               cancelText="取消"
             >
@@ -392,6 +470,16 @@ export default function FilesPage() {
               </Button>
             </Popconfirm>
           )}
+          <Button
+            icon={<FolderOpenOutlined />}
+            disabled={selected.length === 0}
+            onClick={() => void compressSelected()}
+          >
+            压缩
+          </Button>
+          <Button icon={<RestOutlined />} onClick={openTrash}>
+            回收站
+          </Button>
         </Space>
 
         <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
@@ -519,6 +607,77 @@ export default function FilesPage() {
           />
         ) : null}
       </Drawer>
+
+      <Modal
+        title="回收站"
+        open={trashOpen}
+        footer={
+          <Space>
+            <Popconfirm
+              title="清空回收站？所有条目将被彻底删除。"
+              onConfirm={() => void emptyTrash()}
+              okText="清空"
+              okButtonProps={{ danger: true }}
+              cancelText="取消"
+            >
+              <Button danger>清空回收站</Button>
+            </Popconfirm>
+            <Button onClick={() => setTrashOpen(false)}>关闭</Button>
+          </Space>
+        }
+        width={760}
+        onCancel={() => setTrashOpen(false)}
+      >
+        <Table<TrashEntry>
+          rowKey="id"
+          size="small"
+          loading={trashLoading}
+          columns={[
+            { title: '名称', dataIndex: 'name', ellipsis: true },
+            {
+              title: '原路径',
+              dataIndex: 'originalPath',
+              ellipsis: true,
+              render: (v: string) => <code style={{ fontSize: 12 }}>{v}</code>,
+            },
+            {
+              title: '大小',
+              dataIndex: 'size',
+              width: 100,
+              render: (v: number) => formatBytes(v),
+            },
+            {
+              title: '操作',
+              key: 'actions',
+              width: 130,
+              render: (_, row) => (
+                <Space size={0}>
+                  <Button type="link" size="small" onClick={() => void restoreTrash(row.id)}>
+                    恢复
+                  </Button>
+                  <Popconfirm
+                    title="彻底删除该条目？"
+                    onConfirm={() => void deleteTrash(row.id)}
+                    okText="删除"
+                    okButtonProps={{ danger: true }}
+                    cancelText="取消"
+                  >
+                    <Button type="link" size="small" danger>
+                      彻底删除
+                    </Button>
+                  </Popconfirm>
+                </Space>
+              ),
+            },
+          ]}
+          dataSource={trashItems}
+          pagination={false}
+        />
+      </Modal>
     </div>
   );
+}
+
+function isArchive(name: string): boolean {
+  return /\.(tar|tar\.gz|tgz|tar\.bz2|tar\.xz)$/i.test(name);
 }
