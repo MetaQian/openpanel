@@ -70,7 +70,15 @@ pub fn router(state: AppState) -> Router {
         .route("/ssh/restart", post(ssh::restart))
         .route("/nginx/status", get(nginx::status))
         .route("/nginx/sites", get(nginx::list_sites).post(nginx::create_site))
-        .route("/nginx/sites/{id}", axum::routing::delete(nginx::delete_site))
+        .route("/nginx/sites/{id}", axum::routing::delete(nginx::delete_site).put(nginx::update_site))
+        .route("/nginx/sites/{id}/default", post(nginx::set_default))
+        .route("/nginx/sites/{id}/logs", get(nginx::site_logs))
+        .route(
+            "/nginx/sites/{id}/conf",
+            get(nginx::get_conf).put(nginx::put_conf),
+        )
+        .route("/nginx/certs", get(nginx::list_certs).post(nginx::create_cert))
+        .route("/nginx/certs/{id}", axum::routing::delete(nginx::delete_cert))
         .route(
             "/compose/projects",
             get(compose::list).post(compose::save),

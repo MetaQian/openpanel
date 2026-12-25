@@ -1,0 +1,14 @@
+ALTER TABLE websites ADD COLUMN remarks TEXT NOT NULL DEFAULT '';
+ALTER TABLE websites ADD COLUMN default_site INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE websites ADD COLUMN force_https INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE websites ADD COLUMN ssl_cert_id INTEGER;
+ALTER TABLE websites ADD COLUMN rewrite TEXT NOT NULL DEFAULT '';
+ALTER TABLE websites ADD COLUMN deny_ips TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS nginx_certs (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL UNIQUE,
+    cert_path  TEXT NOT NULL,
+    key_path   TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

@@ -340,10 +340,24 @@ export interface Website {
   root: string;
   proxyPass: string;
   createdAt: string;
+  remarks: string;
+  defaultSite: boolean;
+  forceHttps: boolean;
+  sslCertId: number | null;
+  sslCertName: string | null;
+  rewrite: string;
+  denyIps: string;
 }
 
 export interface NginxStatus {
   installed: boolean;
   active: boolean;
   version: string | null;
+}
+
+/** 上传的 SSL 证书 */
+export interface NginxCert {
+  id: number;
+  name: string;
+  createdAt: string;
 }

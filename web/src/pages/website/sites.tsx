@@ -1,43 +1,72 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
+  Collapse,
+  Drawer,
   Input,
   Modal,
   Popconfirm,
   Radio,
+  Select,
   Space,
+  Switch,
   Table,
+  Tabs,
   Tag,
   Typography,
   message,
 } from 'antd';
 import type { TableProps } from 'antd';
-import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { PlusOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { nginxApi } from '../../api/nginx';
-import type { NginxStatus, Website } from '../../api/types';
+import type { NginxCert, NginxStatus, Website } from '../../api/types';
 import InstallGuide from '../../components/InstallGuide';
+
+const SPA_REWRITE = 'try_files $uri $uri/ /index.html;';
 
 export default function SitesPage() {
   const [status, setStatus] = useState<NginxStatus | null>(null);
   const [items, setItems] = useState<Website[]>([]);
   const [loading, setLoading] = useState(false);
+
+  // 创建弹窗
   const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState({
-    name: '',
+  const [form, setForm] = useState({ name: '', domain: '', kind: 'static', remarks: '' });
+  const [submitting, setSubmitting] = useState(false);
+
+  // 设置抽屉
+  const [editSite, setEditSite] = useState<Website | null>(null);
+  const [tab, setTab] = useState('basic');
+  const [draft, setDraft] = useState({
     domain: '',
-    kind: 'static',
+    remarks: '',
     root: '',
     proxyPass: '',
+    forceHttps: false,
+    sslCertId: null as number | null,
+    rewrite: '',
+    denyIps: '',
   });
-  const [submitting, setSubmitting] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // 证书
+  const [certs, setCerts] = useState<NginxCert[]>([]);
+  const [certForm, setCertForm] = useState({ name: '', cert: '', key: '' });
+  const [certSaving, setCertSaving] = useState(false);
+
+  // 日志 / 配置
+  const [logsText, setLogsText] = useState<string | null>(null);
+  const [confText, setConfText] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setStatus(await nginxApi.status());
-      if ((await nginxApi.status()).installed) {
+      const st = await nginxApi.status();
+      setStatus(st);
+      if (st.installed) {
         setItems(await nginxApi.sites());
+        setCerts(await nginxApi.certs());
       }
     } catch {
       // 已提示
@@ -50,6 +79,47 @@ export default function SitesPage() {
     void load();
   }, [load]);
 
+  const openEdit = (site: Website) => {
+    setEditSite(site);
+    setTab('basic');
+    setDraft({
+      domain: site.domain,
+      remarks: site.remarks,
+      root: site.root,
+      proxyPass: site.proxyPass,
+      forceHttps: site.forceHttps,
+      sslCertId: site.sslCertId,
+      rewrite: site.rewrite,
+      denyIps: site.denyIps,
+    });
+    setLogsText(null);
+    setConfText(null);
+  };
+
+  const saveDraft = async () => {
+    if (!editSite) return;
+    setSaving(true);
+    try {
+      const updated = await nginxApi.updateSite(editSite.id, {
+        domain: draft.domain,
+        remarks: draft.remarks,
+        root: editSite.kind === 'static' ? draft.root : undefined,
+        proxyPass: editSite.kind === 'proxy' ? draft.proxyPass : undefined,
+        forceHttps: draft.forceHttps,
+        sslCertId: draft.sslCertId,
+        rewrite: draft.rewrite,
+        denyIps: draft.denyIps,
+      });
+      message.success('设置已保存');
+      setEditSite(updated);
+      void load();
+    } catch {
+      // 已提示
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const create = async () => {
     setSubmitting(true);
     try {
@@ -57,11 +127,11 @@ export default function SitesPage() {
         name: form.name.trim(),
         domain: form.domain.trim(),
         kind: form.kind,
-        root: form.kind === 'static' ? form.root.trim() || undefined : undefined,
-        proxyPass: form.kind === 'proxy' ? form.proxyPass.trim() : undefined,
+        remarks: form.remarks.trim(),
       });
       message.success('网站已创建');
       setCreateOpen(false);
+      setForm({ name: '', domain: '', kind: 'static', remarks: '' });
       void load();
     } catch {
       // 已提示
@@ -80,9 +150,89 @@ export default function SitesPage() {
     }
   };
 
+  const toggleDefault = async (site: Website) => {
+    try {
+      await nginxApi.setDefault(site.id);
+      message.success(`已将 ${site.name} 设为默认站点`);
+      void load();
+    } catch {
+      // 已提示
+    }
+  };
+
+  const uploadCert = async () => {
+    setCertSaving(true);
+    try {
+      await nginxApi.createCert({
+        name: certForm.name.trim(),
+        cert: certForm.cert,
+        key: certForm.key,
+      });
+      message.success('证书已上传');
+      setCertForm({ name: '', cert: '', key: '' });
+      setCerts(await nginxApi.certs());
+    } catch {
+      // 已提示
+    } finally {
+      setCertSaving(false);
+    }
+  };
+
+  const removeCert = async (id: number) => {
+    try {
+      await nginxApi.deleteCert(id);
+      message.success('证书已删除');
+      setCerts(await nginxApi.certs());
+      void load();
+    } catch {
+      // 已提示
+    }
+  };
+
+  const loadLogs = async () => {
+    if (!editSite) return;
+    try {
+      setLogsText(await nginxApi.logs(editSite.id));
+    } catch {
+      setLogsText('（无日志）');
+    }
+  };
+
+  const loadConf = async () => {
+    if (!editSite) return;
+    try {
+      setConfText(await nginxApi.getConf(editSite.id));
+    } catch {
+      setConfText('');
+    }
+  };
+
+  const saveConf = async () => {
+    if (!editSite || confText === null) return;
+    setSaving(true);
+    try {
+      await nginxApi.putConf(editSite.id, confText);
+      message.success('配置已保存并重载');
+    } catch {
+      // 已提示
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const columns: TableProps<Website>['columns'] = [
-    { title: '名称', dataIndex: 'name', width: 150, render: (v: string) => <strong>{v}</strong> },
-    { title: '域名', dataIndex: 'domain', width: 200 },
+    {
+      title: '网站名称',
+      dataIndex: 'name',
+      width: 150,
+      render: (v: string, row) => (
+        <Space>
+          <strong>{v}</strong>
+          {row.defaultSite && <Tag color="gold">默认</Tag>}
+        </Space>
+      ),
+    },
+    { title: '主域名', dataIndex: 'domain', width: 220, ellipsis: true },
     {
       title: '类型',
       dataIndex: 'kind',
@@ -92,35 +242,44 @@ export default function SitesPage() {
       ),
     },
     {
-      title: '根目录 / 上游',
-      key: 'target',
-      ellipsis: true,
-      render: (_, row) => (
-        <code style={{ fontSize: 12 }}>{row.kind === 'proxy' ? row.proxyPass : row.root}</code>
-      ),
+      title: 'SSL',
+      dataIndex: 'sslCertName',
+      width: 120,
+      render: (v: string | null) => (v ? <Tag color="green">{v}</Tag> : <Typography.Text type="secondary">未启用</Typography.Text>),
     },
+    { title: '备注', dataIndex: 'remarks', ellipsis: true, render: (v: string) => v || '-' },
     {
       title: '创建时间',
       dataIndex: 'createdAt',
       width: 170,
-      render: (v: string) => dayjs(v).format('YYYY-MM-DD HH:mm:ss'),
+      render: (v: string) => dayjs(v).format('YYYY-MM-DD HH:mm'),
     },
     {
       title: '操作',
       key: 'actions',
-      width: 90,
+      width: 150,
       render: (_, row) => (
-        <Popconfirm
-          title={`删除网站 ${row.name}？配置文件将一并移除（站点文件保留）。`}
-          onConfirm={() => void remove(row.id)}
-          okText="删除"
-          okButtonProps={{ danger: true }}
-          cancelText="取消"
-        >
-          <Button type="link" size="small" danger>
-            删除
+        <Space size={0}>
+          <Button
+            type="link"
+            size="small"
+            icon={<SettingOutlined />}
+            onClick={() => openEdit(row)}
+          >
+            设置
           </Button>
-        </Popconfirm>
+          <Popconfirm
+            title={`删除网站 ${row.name}？`}
+            onConfirm={() => void remove(row.id)}
+            okText="删除"
+            okButtonProps={{ danger: true }}
+            cancelText="取消"
+          >
+            <Button type="link" size="small" danger>
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
       ),
     },
   ];
@@ -137,6 +296,244 @@ export default function SitesPage() {
       </div>
     );
   }
+
+  const tabItems = editSite
+    ? [
+        {
+          key: 'basic',
+          label: '基本',
+          children: (
+            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              <div>
+                <Typography.Text type="secondary">主域名（多个用逗号分隔）</Typography.Text>
+                <Input.TextArea
+                  rows={2}
+                  value={draft.domain}
+                  onChange={(e) => setDraft({ ...draft, domain: e.target.value })}
+                  style={{ marginTop: 4 }}
+                />
+              </div>
+              <div>
+                <Typography.Text type="secondary">备注</Typography.Text>
+                <Input
+                  value={draft.remarks}
+                  onChange={(e) => setDraft({ ...draft, remarks: e.target.value })}
+                  style={{ marginTop: 4 }}
+                />
+              </div>
+              <Space>
+                <Typography.Text type="secondary">设为默认站点</Typography.Text>
+                <Switch
+                  checked={editSite.defaultSite}
+                  onChange={() => void toggleDefault(editSite)}
+                />
+              </Space>
+            </Space>
+          ),
+        },
+        {
+          key: 'content',
+          label: editSite.kind === 'proxy' ? '反向代理' : '静态目录',
+          children:
+            editSite.kind === 'proxy' ? (
+              <div>
+                <Typography.Text type="secondary">上游地址</Typography.Text>
+                <Input
+                  value={draft.proxyPass}
+                  onChange={(e) => setDraft({ ...draft, proxyPass: e.target.value })}
+                  style={{ marginTop: 4 }}
+                  placeholder="http://127.0.0.1:8090"
+                />
+              </div>
+            ) : (
+              <div>
+                <Typography.Text type="secondary">根目录</Typography.Text>
+                <Input
+                  value={draft.root}
+                  onChange={(e) => setDraft({ ...draft, root: e.target.value })}
+                  style={{ marginTop: 4 }}
+                />
+              </div>
+            ),
+        },
+        {
+          key: 'ssl',
+          label: 'SSL',
+          children: (
+            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              <Space wrap>
+                <Typography.Text type="secondary">证书</Typography.Text>
+                <Select
+                  style={{ width: 240 }}
+                  placeholder="不启用 HTTPS"
+                  allowClear
+                  value={draft.sslCertId ?? undefined}
+                  onChange={(v) => setDraft({ ...draft, sslCertId: v ?? null })}
+                  options={certs.map((c) => ({ value: c.id, label: c.name }))}
+                />
+                <Typography.Text type="secondary">强制 HTTPS</Typography.Text>
+                <Switch
+                  checked={draft.forceHttps}
+                  onChange={(v) => setDraft({ ...draft, forceHttps: v })}
+                />
+              </Space>
+              <Collapse
+                size="small"
+                items={[
+                  {
+                    key: 'upload',
+                    label: '上传证书',
+                    children: (
+                      <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                        <Input
+                          placeholder="证书名称"
+                          value={certForm.name}
+                          onChange={(e) => setCertForm({ ...certForm, name: e.target.value })}
+                        />
+                        <Input.TextArea
+                          rows={4}
+                          placeholder="-----BEGIN CERTIFICATE----- ..."
+                          value={certForm.cert}
+                          onChange={(e) => setCertForm({ ...certForm, cert: e.target.value })}
+                          style={{ fontFamily: 'monospace', fontSize: 12 }}
+                        />
+                        <Input.TextArea
+                          rows={4}
+                          placeholder="-----BEGIN PRIVATE KEY----- ..."
+                          value={certForm.key}
+                          onChange={(e) => setCertForm({ ...certForm, key: e.target.value })}
+                          style={{ fontFamily: 'monospace', fontSize: 12 }}
+                        />
+                        <Button
+                          type="primary"
+                          loading={certSaving}
+                          onClick={() => void uploadCert()}
+                        >
+                          上传
+                        </Button>
+                      </Space>
+                    ),
+                  },
+                  {
+                    key: 'list',
+                    label: `已上传证书（${certs.length}）`,
+                    children: (
+                      <Space direction="vertical" style={{ width: '100%' }}>
+                        {certs.map((c) => (
+                          <Space key={c.id} style={{ width: '100%', justifyContent: 'space-between' }}>
+                            <span>
+                              {c.name}
+                              <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                                {dayjs(c.createdAt).format('YYYY-MM-DD')}
+                              </Typography.Text>
+                            </span>
+                            <Popconfirm
+                              title="删除该证书？"
+                              onConfirm={() => void removeCert(c.id)}
+                              okText="删除"
+                              okButtonProps={{ danger: true }}
+                              cancelText="取消"
+                            >
+                              <Button type="link" size="small" danger>
+                                删除
+                              </Button>
+                            </Popconfirm>
+                          </Space>
+                        ))}
+                        {!certs.length && (
+                          <Typography.Text type="secondary">暂无证书</Typography.Text>
+                        )}
+                      </Space>
+                    ),
+                  },
+                ]}
+              />
+            </Space>
+          ),
+        },
+        {
+          key: 'rewrite',
+          label: '伪静态',
+          children: (
+            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+              <Space>
+                <Button size="small" onClick={() => setDraft({ ...draft, rewrite: SPA_REWRITE })}>
+                  单页应用模板
+                </Button>
+                <Button size="small" onClick={() => setDraft({ ...draft, rewrite: '' })}>
+                  清空
+                </Button>
+              </Space>
+              <Input.TextArea
+                rows={6}
+                value={draft.rewrite}
+                onChange={(e) => setDraft({ ...draft, rewrite: e.target.value })}
+                placeholder={'location 内自定义 nginx 指令，如：\ntry_files $uri $uri/ /index.html;'}
+                style={{ fontFamily: 'monospace', fontSize: 12 }}
+              />
+            </Space>
+          ),
+        },
+        {
+          key: 'deny',
+          label: '访问限制',
+          children: (
+            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+              <Typography.Text type="secondary">IP 黑名单（每行一个，支持 # 注释）</Typography.Text>
+              <Input.TextArea
+                rows={6}
+                value={draft.denyIps}
+                onChange={(e) => setDraft({ ...draft, denyIps: e.target.value })}
+                placeholder={'1.2.3.4\n# 192.168.1.0/24'}
+                style={{ fontFamily: 'monospace', fontSize: 12 }}
+              />
+            </Space>
+          ),
+        },
+        {
+          key: 'logs',
+          label: '日志',
+          children: (
+            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+              <Button onClick={() => void loadLogs()}>加载最近 200 行</Button>
+              <pre
+                style={{
+                  maxHeight: 420,
+                  overflow: 'auto',
+                  background: '#fafafa',
+                  padding: 12,
+                  fontSize: 12,
+                  margin: 0,
+                }}
+              >
+                {logsText ?? '点击按钮加载访问日志'}
+              </pre>
+            </Space>
+          ),
+        },
+        {
+          key: 'conf',
+          label: '配置文件',
+          children: (
+            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+              <Space>
+                <Button onClick={() => void loadConf()}>读取配置</Button>
+                <Button type="primary" loading={saving} onClick={() => void saveConf()}>
+                  保存并重载
+                </Button>
+              </Space>
+              <Input.TextArea
+                rows={16}
+                value={confText ?? ''}
+                onChange={(e) => setConfText(e.target.value)}
+                placeholder="点击「读取配置」加载当前 server 块"
+                style={{ fontFamily: 'monospace', fontSize: 12 }}
+              />
+            </Space>
+          ),
+        },
+      ]
+    : [];
 
   return (
     <div>
@@ -190,7 +587,7 @@ export default function SitesPage() {
             onChange={(e) => setForm({ ...form, name: e.target.value })}
           />
           <Input
-            placeholder="域名，如 example.com"
+            placeholder="主域名，如 example.com（多个用逗号分隔）"
             value={form.domain}
             onChange={(e) => setForm({ ...form, domain: e.target.value })}
           />
@@ -201,25 +598,30 @@ export default function SitesPage() {
             <Radio value="static">静态站</Radio>
             <Radio value="proxy">反向代理</Radio>
           </Radio.Group>
-          {form.kind === 'static' ? (
-            <Input
-              placeholder="根目录（可选，默认面板数据目录 www/<名称>）"
-              value={form.root}
-              onChange={(e) => setForm({ ...form, root: e.target.value })}
-            />
-          ) : (
-            <Input
-              placeholder="上游地址，如 http://127.0.0.1:8090"
-              value={form.proxyPass}
-              onChange={(e) => setForm({ ...form, proxyPass: e.target.value })}
-            />
-          )}
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            配置写入 /etc/nginx/conf.d/openpanel-&lt;名称&gt;.conf，创建前执行 nginx -t 校验，
-            失败自动回滚；成功后自动 reload。
-          </Typography.Text>
+          <Input
+            placeholder="备注（可选）"
+            value={form.remarks}
+            onChange={(e) => setForm({ ...form, remarks: e.target.value })}
+          />
         </Space>
       </Modal>
+
+      <Drawer
+        title={`网站设置：${editSite?.name ?? ''}`}
+        width={720}
+        open={editSite !== null}
+        onClose={() => setEditSite(null)}
+        footer={
+          <Space style={{ float: 'right' }}>
+            <Button onClick={() => setEditSite(null)}>关闭</Button>
+            <Button type="primary" loading={saving} onClick={() => void saveDraft()}>
+              保存设置
+            </Button>
+          </Space>
+        }
+      >
+        <Tabs items={tabItems} activeKey={tab} onChange={setTab} />
+      </Drawer>
     </div>
   );
 }
