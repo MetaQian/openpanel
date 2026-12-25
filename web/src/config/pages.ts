@@ -5,7 +5,6 @@ export interface PageMeta {
 }
 
 export const pageMeta: Record<string, PageMeta> = {
-  '/host/firewall': { title: '防火墙', desc: '管理防火墙规则、端口放行与端口转发' },
   '/host/network': { title: '网络管理', desc: '查看网卡与 IP 地址，管理路由' },
   '/host/disk': { title: '磁盘管理', desc: '查看磁盘与分区，执行分区、格式化与挂载' },
   '/host/ssh': { title: 'SSH 管理', desc: '配置 SSH 服务，查看活动会话与登录日志' },

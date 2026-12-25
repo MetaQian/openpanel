@@ -7,6 +7,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 pub mod auth;
+pub mod firewall;
 pub mod logs;
 pub mod process;
 pub mod files;
@@ -54,6 +55,14 @@ pub fn router(state: AppState) -> Router {
                 .route("/ports", get(process::ports)),
         )
         .route("/logs", get(logs::list))
+        .nest(
+            "/firewall",
+            Router::new()
+                .route("/status", get(firewall::status))
+                .route("/rules", post(firewall::add_rule))
+                .route("/rules/delete", post(firewall::delete_rule))
+                .route("/active", post(firewall::set_active)),
+        )
         .route(
             "/health",
             get(|| async {

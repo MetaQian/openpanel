@@ -185,3 +185,19 @@ export interface LogListResponse {
   page: number;
   pageSize: number;
 }
+
+/** 防火墙规则 */
+export interface FirewallRule {
+  port: string;
+  proto: string;
+  action: string;
+  source: string;
+  comment: string;
+  index: number | null;
+}
+
+export interface FirewallStatus {
+  manager: string;
+  active: boolean;
+  rules: FirewallRule[];
+}
