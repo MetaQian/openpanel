@@ -61,7 +61,9 @@ function ManageDrawer({
   const [showPwd, setShowPwd] = useState(false);
 
   const hasAccounts =
-    instance.engine === 'mysql' || instance.engine === 'postgres';
+    instance.engine === 'mysql' ||
+    instance.engine === 'postgres' ||
+    instance.engine === 'redis';
 
   const load = useCallback(async () => {
     try {
@@ -291,16 +293,18 @@ function ManageDrawer({
                   onChange={(e) => setAcctHost(e.target.value)}
                 />
               )}
-              <Select
-                style={{ width: 140 }}
-                placeholder="授权库(可选)"
-                allowClear
-                value={acctGrant}
-                onChange={(v) => setAcctGrant(v)}
-                options={dbs
-                  .filter((d) => !d.system)
-                  .map((d) => ({ value: d.name, label: d.name }))}
-              />
+              {instance.engine !== 'redis' && (
+                <Select
+                  style={{ width: 140 }}
+                  placeholder="授权库(可选)"
+                  allowClear
+                  value={acctGrant}
+                  onChange={(v) => setAcctGrant(v)}
+                  options={dbs
+                    .filter((d) => !d.system)
+                    .map((d) => ({ value: d.name, label: d.name }))}
+                />
+              )}
               <Button
                 type="primary"
                 icon={<PlusOutlined />}
@@ -323,6 +327,25 @@ function ManageDrawer({
                 width: 140,
                 render: (v: string | null) => v ?? '-',
               },
+              ...(instance.engine === 'redis'
+                ? [
+                    {
+                      title: 'ACL 配置',
+                      dataIndex: 'detail',
+                      render: (v: string | null) =>
+                        v ? (
+                          <Typography.Text
+                            type="secondary"
+                            style={{ fontSize: 12 }}
+                          >
+                            {v}
+                          </Typography.Text>
+                        ) : (
+                          '-'
+                        ),
+                    },
+                  ]
+                : []),
               {
                 title: '',
                 key: 'op',

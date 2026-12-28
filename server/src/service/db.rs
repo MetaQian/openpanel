@@ -259,6 +259,7 @@ impl DbService {
                             Some(DbAccountDto {
                                 name: user,
                                 host: Some(host),
+                                detail: None,
                             })
                         }
                     })
@@ -283,6 +284,35 @@ impl DbService {
                     .map(|l| DbAccountDto {
                         name: l.trim().to_string(),
                         host: None,
+                        detail: None,
+                    })
+                    .collect())
+            }
+            "redis" => {
+                let text = self
+                    .docker_exec(
+                        &inst.container_name,
+                        &redis_cli_args(&pass, &["ACL", "LIST"]),
+                    )
+                    .await?;
+                Ok(text
+                    .lines()
+                    .filter_map(|l| {
+                        let mut it = l.splitn(2, ' ');
+                        if it.next()? != "user" {
+                            return None;
+                        }
+                        let rest = it.next()?.trim().to_string();
+                        let mut parts = rest.splitn(2, ' ');
+                        let name = parts.next()?.to_string();
+                        if name.is_empty() {
+                            return None;
+                        }
+                        Some(DbAccountDto {
+                            name,
+                            host: None,
+                            detail: Some(rest),
+                        })
                     })
                     .collect())
             }
@@ -363,6 +393,26 @@ impl DbService {
                     .await?;
                 }
             }
+            "redis" => {
+                // ACL 用户：开启 + 密码 + 全键空间 + 全命令
+                self.docker_exec(
+                    &inst.container_name,
+                    &redis_cli_args(
+                        &pass,
+                        &[
+                            "ACL",
+                            "SETUSER",
+                            &req.name,
+                            "on",
+                            &format!(">{}", req.password),
+                            "~*",
+                            "&*",
+                            "+@all",
+                        ],
+                    ),
+                )
+                .await?;
+            }
             _ => return Err(AppError::BadRequest("该引擎暂不支持账号管理".into())),
         }
         Ok(())
@@ -405,6 +455,16 @@ impl DbService {
                         "-Atc",
                         &format!("DROP ROLE IF EXISTS \"{}\"", name),
                     ],
+                )
+                .await?;
+            }
+            "redis" => {
+                if name == "default" {
+                    return Err(AppError::BadRequest("不允许删除 default 账号".into()));
+                }
+                self.docker_exec(
+                    &inst.container_name,
+                    &redis_cli_args(&pass, &["ACL", "DELUSER", name]),
                 )
                 .await?;
             }

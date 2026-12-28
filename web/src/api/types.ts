@@ -457,6 +457,7 @@ export interface DbBackup {
 export interface DbAccount {
   name: string;
   host: string | null;
+  detail?: string | null;
 }
 
 /** 网站 */
