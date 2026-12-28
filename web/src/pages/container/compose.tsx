@@ -172,6 +172,17 @@ export default function ComposePage() {
   const columns: TableProps<ComposeProject>['columns'] = [
     { title: '名称', dataIndex: 'name', width: 160, render: (v: string) => <strong>{v}</strong> },
     {
+      title: '来源',
+      dataIndex: 'source',
+      width: 120,
+      render: (v: string, row) =>
+        v === 'appstore' ? (
+          <Tag color="blue">软件商店{row.appKey ? ` · ${row.appKey}` : ''}</Tag>
+        ) : (
+          <Tag>手动</Tag>
+        ),
+    },
+    {
       title: '状态',
       dataIndex: 'status',
       width: 110,

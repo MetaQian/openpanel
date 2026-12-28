@@ -12,7 +12,7 @@ pub async fn list(
     State(state): State<AppState>,
     _user: AuthUser,
 ) -> AppResult<Json<Vec<ComposeProject>>> {
-    Ok(Json(compose::list(&state.config.data_dir).await?))
+    Ok(Json(compose::list(&state.config.data_dir, &state.db).await?))
 }
 
 /// POST /api/v1/compose/projects — 创建/覆盖保存

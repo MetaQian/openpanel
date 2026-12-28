@@ -11,6 +11,11 @@ pub struct ComposeProject {
     pub running: u32,
     pub dir: String,
     pub file_exists: bool,
+    /// 来源：appstore（软件商店安装）| manual（手动创建）
+    pub source: String,
+    /// 来源为 appstore 时对应的应用 key
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_key: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

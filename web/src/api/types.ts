@@ -396,6 +396,9 @@ export interface ComposeProject {
   running: number;
   dir: string;
   fileExists: boolean;
+  /** appstore | manual */
+  source: string;
+  appKey?: string;
 }
 
 /** 网站 */

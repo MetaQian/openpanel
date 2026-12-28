@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use sqlx::SqlitePool;
+
 use crate::dto::ComposeProject;
 use crate::error::{AppError, AppResult};
 use crate::service::system::run;
@@ -32,7 +34,7 @@ fn compose_file(dir: &Path) -> PathBuf {
 }
 
 /// 项目列表：本地目录 + `docker compose ls` 运行状态
-pub async fn list(data_dir: &Path) -> AppResult<Vec<ComposeProject>> {
+pub async fn list(data_dir: &Path, pool: &SqlitePool) -> AppResult<Vec<ComposeProject>> {
     let root = data_dir.join("compose");
     let mut names: Vec<String> = Vec::new();
     if let Ok(mut rd) = tokio::fs::read_dir(&root).await {
@@ -61,6 +63,14 @@ pub async fn list(data_dir: &Path) -> AppResult<Vec<ComposeProject>> {
     }
 
     let mut projects = Vec::new();
+    // 软件商店安装记录：name -> app_key，用于区分编排来源
+    let app_map: std::collections::HashMap<String, String> =
+        sqlx::query_as::<_, (String, String)>("SELECT name, app_key FROM app_installs")
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
     for name in names {
         let dir = root.join(&name);
         // 无编排文件的空目录不算项目
@@ -87,6 +97,12 @@ pub async fn list(data_dir: &Path) -> AppResult<Vec<ComposeProject>> {
             running,
             dir: dir.to_string_lossy().into_owned(),
             file_exists: true,
+            source: if app_map.contains_key(&name) {
+                "appstore".to_string()
+            } else {
+                "manual".to_string()
+            },
+            app_key: app_map.get(&name).cloned(),
         });
     }
     Ok(projects)
