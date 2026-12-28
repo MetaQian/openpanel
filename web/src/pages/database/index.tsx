@@ -23,6 +23,7 @@ import {
   EyeInvisibleOutlined,
   EyeOutlined,
   PlusOutlined,
+  RollbackOutlined,
   ReloadOutlined,
   SaveOutlined,
 } from '@ant-design/icons';
@@ -225,6 +226,19 @@ function ManageDrawer({
       // 已提示
     } finally {
       setEditSaving(false);
+    }
+  };
+
+  const restoreBackup = async (name: string) => {
+    setBusy(true);
+    try {
+      await dbApi.restore(instance.containerId, name);
+      message.success('恢复完成');
+      void load();
+    } catch {
+      // 已提示
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -495,15 +509,26 @@ function ManageDrawer({
             {
               title: '',
               key: 'op',
-              width: 90,
+              width: 150,
               render: (_, row) => (
-                <Button
-                  size="small"
-                  icon={<DownloadOutlined />}
-                  onClick={() => void dbApi.download(instance.containerId, row.name)}
-                >
-                  下载
-                </Button>
+                <Space size={4}>
+                  <Button
+                    size="small"
+                    icon={<DownloadOutlined />}
+                    onClick={() => void dbApi.download(instance.containerId, row.name)}
+                  >
+                    下载
+                  </Button>
+                  <Popconfirm
+                    title={`从 ${row.name} 恢复？`}
+                    description="当前数据将被该备份覆盖且不可恢复；Redis 会重启容器加载 RDB"
+                    onConfirm={() => void restoreBackup(row.name)}
+                  >
+                    <Button danger size="small" icon={<RollbackOutlined />} loading={busy}>
+                      恢复
+                    </Button>
+                  </Popconfirm>
+                </Space>
               ),
             },
           ]}

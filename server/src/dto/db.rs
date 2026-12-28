@@ -83,3 +83,10 @@ pub struct DbAccountUpdateRequest {
     #[serde(default)]
     pub grant_dbs: Option<Vec<String>>,
 }
+
+/// 从备份恢复
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbRestoreRequest {
+    pub backup: String,
+}

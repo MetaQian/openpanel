@@ -5,7 +5,7 @@ use tokio_util::io::ReaderStream;
 
 use crate::dto::{
     DbAccountCreateRequest, DbAccountDto, DbAccountUpdateRequest, DbBackupDto, DbCreateRequest,
-    DbInfoDto, DbInstanceDto,
+    DbInfoDto, DbInstanceDto, DbRestoreRequest,
 };
 use crate::error::{AppError, AppResult};
 use crate::middleware::auth::AuthUser;
@@ -56,6 +56,17 @@ pub async fn backup(
     Path(id): Path<String>,
 ) -> AppResult<Json<DbBackupDto>> {
     Ok(Json(state.dbs.backup(&id).await?))
+}
+
+/// POST /api/v1/databases/{id}/restore —— 从备份恢复（破坏性）
+pub async fn restore(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(id): Path<String>,
+    Json(req): Json<DbRestoreRequest>,
+) -> AppResult<Json<()>> {
+    state.dbs.restore(&id, &req.backup).await?;
+    Ok(Json(()))
 }
 
 /// GET /api/v1/databases/{id}/backups —— 备份列表

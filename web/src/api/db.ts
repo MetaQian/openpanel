@@ -11,6 +11,8 @@ export const dbApi = {
   dropDb: (id: string, name: string) =>
     api.del<void>(`/databases/${id}/dbs/${encodeURIComponent(name)}`),
   backup: (id: string) => api.post<DbBackup>(`/databases/${id}/backup`),
+  restore: (id: string, backup: string) =>
+    api.post<void>(`/databases/${id}/restore`, { backup }),
   backups: (id: string) => api.get<DbBackup[]>(`/databases/${id}/backups`),
   accounts: (id: string) => api.get<DbAccount[]>(`/databases/${id}/accounts`),
   createAccount: (id: string, body: { name: string; password: string; host?: string; grantDb?: string }) =>

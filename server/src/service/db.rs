@@ -923,4 +923,95 @@ impl DbService {
         }
         Ok(file)
     }
+
+    /// 从备份恢复（破坏性：覆盖当前数据）
+    pub async fn restore(&self, container: &str, backup: &str) -> AppResult<()> {
+        let path = self.backup_path(container, backup).await?;
+        let inst = self.find_instance(container).await?;
+        let pass = inst.root_password.unwrap_or_default();
+
+        let clean_err = |text: &[u8]| -> String {
+            String::from_utf8_lossy(text)
+                .lines()
+                .filter(|l| !l.contains("Using a password"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        match inst.engine.as_str() {
+            "mysql" => {
+                let file = std::fs::File::open(&path)
+                    .map_err(|e| AppError::BadRequest(format!("打开备份文件失败: {e}")))?;
+                let out = tokio::process::Command::new("docker")
+                    .args([
+                        "exec",
+                        "-i",
+                        &inst.container_name,
+                        "mysql",
+                        "-uroot",
+                        &format!("-p{pass}"),
+                    ])
+                    .stdin(std::process::Stdio::from(file))
+                    .output()
+                    .await
+                    .map_err(|e| AppError::Internal(anyhow::anyhow!("docker exec 失败: {e}")))?;
+                if !out.status.success() {
+                    let err = clean_err(&out.stderr);
+                    return Err(AppError::BadRequest(if err.is_empty() {
+                        "恢复失败".into()
+                    } else {
+                        err
+                    }));
+                }
+            }
+            "postgres" => {
+                let file = std::fs::File::open(&path)
+                    .map_err(|e| AppError::BadRequest(format!("打开备份文件失败: {e}")))?;
+                let out = tokio::process::Command::new("docker")
+                    .args(["exec", "-i", &inst.container_name, "psql", "-U", "postgres"])
+                    .stdin(std::process::Stdio::from(file))
+                    .output()
+                    .await
+                    .map_err(|e| AppError::Internal(anyhow::anyhow!("docker exec 失败: {e}")))?;
+                if !out.status.success() {
+                    let err = clean_err(&out.stderr);
+                    return Err(AppError::BadRequest(if err.is_empty() {
+                        "恢复失败".into()
+                    } else {
+                        err
+                    }));
+                }
+            }
+            "redis" => {
+                // 覆盖 dump.rdb 后重启容器加载
+                let cp = tokio::process::Command::new("docker")
+                    .args([
+                        "cp",
+                        path.to_string_lossy().as_ref(),
+                        &format!("{}:/data/dump.rdb", inst.container_name),
+                    ])
+                    .output()
+                    .await
+                    .map_err(|e| AppError::Internal(anyhow::anyhow!("docker cp 失败: {e}")))?;
+                if !cp.status.success() {
+                    let err = clean_err(&cp.stderr);
+                    return Err(AppError::BadRequest(if err.is_empty() {
+                        "拷贝 RDB 失败".into()
+                    } else {
+                        err
+                    }));
+                }
+                let rs = tokio::process::Command::new("docker")
+                    .args(["restart", &inst.container_name])
+                    .output()
+                    .await
+                    .map_err(|e| AppError::Internal(anyhow::anyhow!("重启容器失败: {e}")))?;
+                if !rs.status.success() {
+                    return Err(AppError::BadRequest("重启 Redis 容器失败".into()));
+                }
+            }
+            _ => return Err(AppError::BadRequest("该引擎暂不支持恢复".into())),
+        }
+        Ok(())
+    }
 }
