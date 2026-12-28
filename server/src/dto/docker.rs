@@ -39,6 +39,8 @@ pub struct ContainerStatDto {
     pub mem_percent: f64,
     pub net_rx_per_sec: u64,
     pub net_tx_per_sec: u64,
+    pub blk_read_per_sec: u64,
+    pub blk_write_per_sec: u64,
 }
 
 #[derive(Debug, Serialize)]

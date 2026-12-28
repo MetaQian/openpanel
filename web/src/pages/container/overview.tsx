@@ -103,6 +103,16 @@ function Inner({ status }: { status: DockerStatus }) {
         </span>
       ),
     },
+    {
+      title: '块 IO（每秒）',
+      key: 'blk',
+      width: 200,
+      render: (_, row) => (
+        <span style={{ fontSize: 12 }}>
+          读 {formatBytes(row.blkReadPerSec)}/s&nbsp;&nbsp;写 {formatBytes(row.blkWritePerSec)}/s
+        </span>
+      ),
+    },
   ];
 
   return (

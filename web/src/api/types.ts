@@ -411,6 +411,8 @@ export interface ContainerStat {
   memPercent: number;
   netRxPerSec: number;
   netTxPerSec: number;
+  blkReadPerSec: number;
+  blkWritePerSec: number;
 }
 
 /** 网站 */

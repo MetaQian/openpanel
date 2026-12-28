@@ -178,6 +178,23 @@ impl DockerService {
             }
             (rx, tx)
         };
+        let blkio_sum = |s: &bollard::models::ContainerStatsResponse| -> (u64, u64) {
+            let (mut r, mut w) = (0u64, 0u64);
+            if let Some(entries) = &s
+                .blkio_stats
+                .as_ref()
+                .and_then(|b| b.io_service_bytes_recursive.as_ref())
+            {
+                for e in entries {
+                    match e.op.as_deref() {
+                        Some("Read") => r += e.value.unwrap_or(0),
+                        Some("Write") => w += e.value.unwrap_or(0),
+                        _ => {}
+                    }
+                }
+            }
+            (r, w)
+        };
 
         let mut out = Vec::new();
         for (id, name, s1) in first {
@@ -205,6 +222,8 @@ impl DockerService {
             };
             let (rx1, tx1) = net_sum(&s1);
             let (rx2, tx2) = net_sum(&s2);
+            let (br1, bw1) = blkio_sum(&s1);
+            let (br2, bw2) = blkio_sum(&s2);
             out.push(ContainerStatDto {
                 id: id.chars().take(12).collect(),
                 name: name.trim_start_matches('/').to_string(),
@@ -218,6 +237,8 @@ impl DockerService {
                 },
                 net_rx_per_sec: rx2.saturating_sub(rx1),
                 net_tx_per_sec: tx2.saturating_sub(tx1),
+                blk_read_per_sec: br2.saturating_sub(br1),
+                blk_write_per_sec: bw2.saturating_sub(bw1),
             });
         }
         Ok(out)
