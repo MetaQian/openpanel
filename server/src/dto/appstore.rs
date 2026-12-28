@@ -57,6 +57,9 @@ pub struct AppInstallRequest {
     /// 允许端口外部访问（绑定 0.0.0.0 并放行防火墙）
     #[serde(default)]
     pub external_access: bool,
+    /// 安装时自定义 compose（覆盖模板；占位符仍须在参数中有值）
+    #[serde(default)]
+    pub compose_override: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

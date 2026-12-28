@@ -31,6 +31,8 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
   const [params, setParams] = useState<Record<string, string>>({});
   const [externalAccess, setExternalAccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [editCompose, setEditCompose] = useState(false);
+  const [composeText, setComposeText] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -53,11 +55,24 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
     setInstallTarget(app);
     setInstanceName(app.key);
     setExternalAccess(false);
+    setEditCompose(false);
+    setComposeText('');
     const initial: Record<string, string> = {};
     app.params.forEach((p) => {
       initial[p.key] = p.default ?? '';
     });
     setParams(initial);
+  };
+
+  const toggleEditCompose = async (v: boolean) => {
+    setEditCompose(v);
+    if (v && !composeText && installTarget) {
+      try {
+        setComposeText(await appstoreApi.template(installTarget.key));
+      } catch {
+        // 已提示
+      }
+    }
   };
 
   const submit = async () => {
@@ -69,6 +84,7 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
         name: instanceName.trim(),
         params,
         externalAccess,
+        composeOverride: editCompose ? composeText : undefined,
       });
       message.success('安装任务已提交，可在「容器 → 编排」查看进度');
       setInstallTarget(null);
@@ -187,6 +203,31 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
             >
               允许外部访问将绑定 0.0.0.0 并放行防火墙端口；关闭时仅绑定 127.0.0.1。
             </Typography.Text>
+          </div>
+          <div>
+            <Space>
+              <Switch checked={editCompose} onChange={(v) => void toggleEditCompose(v)} />
+              <Typography.Text>编辑 compose</Typography.Text>
+            </Space>
+            <Typography.Text
+              type="secondary"
+              style={{ fontSize: 12, display: 'block', marginTop: 2 }}
+            >
+              默认使用应用模板；打开后可针对本实例调整编排，占位符仍须与上方参数对应。
+            </Typography.Text>
+            {editCompose && (
+              <Input.TextArea
+                value={composeText}
+                onChange={(e) => setComposeText(e.target.value)}
+                autoSize={{ minRows: 10, maxRows: 18 }}
+                spellCheck={false}
+                style={{
+                  marginTop: 8,
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                  fontSize: 12,
+                }}
+              />
+            )}
           </div>
         </Space>
       </Drawer>

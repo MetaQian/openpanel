@@ -241,6 +241,7 @@ export interface AppInstallBody {
   name: string;
   params: Record<string, string>;
   externalAccess: boolean;
+  composeOverride?: string;
 }
 
 /** 防火墙规则 */

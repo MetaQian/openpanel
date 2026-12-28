@@ -1,4 +1,5 @@
 use axum::extract::State;
+use axum::extract::Query;
 use axum::Json;
 
 use crate::dto::{AppInstall, AppInstallRequest, AppMeta, AppUninstallRequest};
@@ -28,6 +29,22 @@ pub async fn sync(
         .clone()
         .ok_or_else(|| AppError::BadRequest("未配置线上应用仓库".into()))?;
     Ok(Json(appstore::sync_catalog(&state.db, &url).await?))
+}
+
+#[derive(serde::Deserialize)]
+pub struct TemplateQuery {
+    pub key: String,
+}
+
+/// GET /api/v1/apps/template?key=xxx —— 返回应用的 compose 模板（安装抽屉编辑用）
+pub async fn template(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Query(q): Query<TemplateQuery>,
+) -> AppResult<Json<String>> {
+    let (_meta, yaml) =
+        appstore::resolve_app(&state.db, &q.key, state.config.apps_registry_url.as_deref()).await?;
+    Ok(Json(yaml))
 }
 
 /// GET /api/v1/apps/installed

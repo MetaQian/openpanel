@@ -352,7 +352,7 @@ pub async fn catalog(pool: &SqlitePool, registry_url: Option<&str>) -> Vec<AppMe
 }
 
 /// 解析应用模板：本地库优先；查不到再同步一次重试；最后回落内置
-async fn resolve_app(
+pub async fn resolve_app(
     pool: &SqlitePool,
     key: &str,
     registry_url: Option<&str>,
@@ -479,6 +479,11 @@ pub async fn install(
     registry_url: Option<&str>,
 ) -> AppResult<String> {
     let (meta, yaml) = resolve_app(pool, &req.key, registry_url).await?;
+    // 安装抽屉里编辑过 compose 时以用户版本为准（占位符校验仍走 build_env）
+    let yaml = match req.compose_override.as_deref() {
+        Some(c) if !c.trim().is_empty() => c.to_string(),
+        _ => yaml,
+    };
     let name = req.name.trim();
     let name_ok = !name.is_empty()
         && name.len() <= 64
