@@ -19,7 +19,7 @@ import {
   message,
 } from 'antd';
 import type { TableProps } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
+import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { appstoreApi } from '../../api/appstore';
 import { dashboardApi } from '../../api/dashboard';
@@ -42,6 +42,7 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
   const [hostCores, setHostCores] = useState(0);
   const [hostMemMb, setHostMemMb] = useState(0);
   const [category, setCategory] = useState('全部');
+  const [keyword, setKeyword] = useState('');
 
   const CATEGORY_ORDER = ['数据库', 'Web', '监控', '工具'];
   const categories = useMemo(() => {
@@ -64,10 +65,15 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
   );
   const shown = useMemo(
     () =>
-      category === '全部'
-        ? apps
-        : apps.filter((a) => (a.category || '其他') === category),
-    [apps, category],
+      apps.filter((a) => {
+        if (category !== '全部' && (a.category || '其他') !== category) return false;
+        const kw = keyword.trim().toLowerCase();
+        if (kw && !`${a.name} ${a.description ?? ''}`.toLowerCase().includes(kw)) {
+          return false;
+        }
+        return true;
+      }),
+    [apps, category, keyword],
   );
   const groups = useMemo(() => {
     const map = new Map<string, AppMeta[]>();
@@ -189,6 +195,14 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
           onChange={setCategory}
           options={categoryOptions}
         />
+        <Input
+          allowClear
+          prefix={<SearchOutlined />}
+          placeholder="搜索名称或描述"
+          style={{ width: 220 }}
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+        />
         <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
           刷新
         </Button>
@@ -223,7 +237,13 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
           </Row>
         </div>
       ))}
-      {!shown.length && !loading && <Empty description="暂无应用" />}
+      {!shown.length && !loading && (
+        <Empty
+          description={
+            keyword.trim() || category !== '全部' ? '未找到匹配的应用' : '暂无应用'
+          }
+        />
+      )}
 
       <Drawer
         title={`安装 ${installTarget?.name ?? ''}`}
