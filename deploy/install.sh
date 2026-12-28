@@ -9,7 +9,7 @@
 # 已有数据目录 /opt/openpanel/data 不会被触碰。
 set -euo pipefail
 
-VERSION="${OPENPANEL_VERSION:-v0.1.0}"
+OP_VERSION="${OPENPANEL_VERSION:-v0.1.0}"
 INSTALL_DIR="${OPENPANEL_INSTALL_DIR:-/opt/openpanel}"
 REPO="${OPENPANEL_REPO:-MetaQian/openpanel}"
 
@@ -65,8 +65,8 @@ docker compose version >/dev/null 2>&1 || \
 # ---------- 下载预编译包 ----------
 AUTH=()
 [ -n "${GITHUB_TOKEN:-}" ] && AUTH=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
-TARBALL="openpanel-${VERSION}-linux-${OP_ARCH}.tar.gz"
-URL="https://github.com/${REPO}/releases/download/${VERSION}/${TARBALL}"
+TARBALL="openpanel-${OP_VERSION}-linux-${OP_ARCH}.tar.gz"
+URL="https://github.com/${REPO}/releases/download/${OP_VERSION}/${TARBALL}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
