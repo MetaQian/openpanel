@@ -52,8 +52,11 @@ export default function BasicLayout() {
           <CloudServerOutlined style={{ fontSize: 22, flexShrink: 0 }} />
           {!collapsed && 'OpenPanel'}
         </div>
-        {/* 菜单独立滚动，不随右侧内容联动 */}
-        <div className="sider-scroll" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
+        {/* 菜单独立滚动，不随右侧内容联动；高度=视口-logo(56px) */}
+        <div
+          className="sider-scroll"
+          style={{ height: 'calc(100vh - 56px)', overflowY: 'auto', overflowX: 'hidden' }}
+        >
           <Menu
             theme="dark"
             mode="inline"
