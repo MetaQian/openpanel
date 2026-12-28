@@ -3,7 +3,9 @@ use axum::Json;
 use axum::response::IntoResponse;
 use tokio_util::io::ReaderStream;
 
-use crate::dto::{DbBackupDto, DbCreateRequest, DbInfoDto, DbInstanceDto};
+use crate::dto::{
+    DbAccountCreateRequest, DbAccountDto, DbBackupDto, DbCreateRequest, DbInfoDto, DbInstanceDto,
+};
 use crate::error::{AppError, AppResult};
 use crate::middleware::auth::AuthUser;
 use crate::state::AppState;
@@ -62,6 +64,40 @@ pub async fn list_backups(
     Path(id): Path<String>,
 ) -> AppResult<Json<Vec<DbBackupDto>>> {
     Ok(Json(state.dbs.list_backups(&id).await?))
+}
+
+/// GET /api/v1/databases/{id}/accounts —— 账号列表
+pub async fn list_accounts(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<Vec<DbAccountDto>>> {
+    Ok(Json(state.dbs.list_accounts(&id).await?))
+}
+
+/// POST /api/v1/databases/{id}/accounts —— 创建账号
+pub async fn create_account(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(id): Path<String>,
+    Json(req): Json<DbAccountCreateRequest>,
+) -> AppResult<Json<()>> {
+    state.dbs.create_account(&id, &req).await?;
+    Ok(Json(()))
+}
+
+/// DELETE /api/v1/databases/{id}/accounts/{name}?host= —— 删除账号
+pub async fn drop_account(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path((id, name)): Path<(String, String)>,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> AppResult<Json<()>> {
+    state
+        .dbs
+        .drop_account(&id, &name, q.get("host").map(|s| s.as_str()))
+        .await?;
+    Ok(Json(()))
 }
 
 /// GET /api/v1/databases/{id}/backups/{name}/download —— 下载备份

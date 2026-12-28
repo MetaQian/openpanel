@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 
 use bollard::query_parameters::ListContainersOptions;
 
-use crate::dto::{DbBackupDto, DbInfoDto, DbInstanceDto};
+use crate::dto::{
+    DbAccountCreateRequest, DbAccountDto, DbBackupDto, DbInfoDto, DbInstanceDto,
+};
 use crate::error::{AppError, AppResult};
 use crate::service::docker::DockerService;
 
@@ -184,6 +186,229 @@ impl DbService {
             return Err(AppError::BadRequest(
                 "数据库名仅支持字母/数字/_/-（不超过 64 位）".into(),
             ));
+        }
+        Ok(())
+    }
+
+    fn validate_ident(name: &str, what: &str) -> AppResult<()> {
+        if name.is_empty()
+            || name.len() > 64
+            || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return Err(AppError::BadRequest(format!(
+                "{what}仅支持字母/数字/下划线/短横线（不超过 64 位）"
+            )));
+        }
+        Ok(())
+    }
+
+    fn validate_password(pwd: &str) -> AppResult<()> {
+        if pwd.is_empty() || pwd.len() > 128 {
+            return Err(AppError::BadRequest("密码不能为空且不超过 128 位".into()));
+        }
+        // 密码以单引号拼入 SQL，禁止引号/反斜杠/分号/空格避免注入
+        if pwd.chars().any(|c| matches!(c, '\'' | '"' | '`' | '\\' | ';' | ' ')) {
+            return Err(AppError::BadRequest(
+                "密码不能包含引号、反斜杠、分号或空格".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn validate_host(host: &str) -> AppResult<()> {
+        if host.is_empty()
+            || host.len() > 64
+            || !host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '%' | '.' | ':' | '-'))
+        {
+            return Err(AppError::BadRequest("host 格式不合法".into()));
+        }
+        Ok(())
+    }
+
+    /// 账号列表
+    pub async fn list_accounts(&self, container: &str) -> AppResult<Vec<DbAccountDto>> {
+        let inst = self.find_instance(container).await?;
+        let pass = inst.root_password.unwrap_or_default();
+        match inst.engine.as_str() {
+            "mysql" => {
+                let text = self
+                    .docker_exec(
+                        &inst.container_name,
+                        &[
+                            "mysql",
+                            "-uroot",
+                            &format!("-p{pass}"),
+                            "-N",
+                            "-B",
+                            "-e",
+                            "SELECT user, host FROM mysql.user",
+                        ],
+                    )
+                    .await?;
+                Ok(text
+                    .lines()
+                    .filter_map(|l| {
+                        let mut it = l.split('\t');
+                        let user = it.next()?.trim().to_string();
+                        let host = it.next().unwrap_or("").trim().to_string();
+                        if user.is_empty() {
+                            None
+                        } else {
+                            Some(DbAccountDto {
+                                name: user,
+                                host: Some(host),
+                            })
+                        }
+                    })
+                    .collect())
+            }
+            "postgres" => {
+                let text = self
+                    .docker_exec(
+                        &inst.container_name,
+                        &[
+                            "psql",
+                            "-U",
+                            "postgres",
+                            "-Atc",
+                            "SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolname NOT LIKE 'pg\\_%'",
+                        ],
+                    )
+                    .await?;
+                Ok(text
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .map(|l| DbAccountDto {
+                        name: l.trim().to_string(),
+                        host: None,
+                    })
+                    .collect())
+            }
+            _ => Err(AppError::BadRequest("该引擎暂不支持账号管理".into())),
+        }
+    }
+
+    /// 创建账号（可选授权某个库的全部权限）
+    pub async fn create_account(&self, container: &str, req: &DbAccountCreateRequest) -> AppResult<()> {
+        Self::validate_ident(&req.name, "账号名")?;
+        Self::validate_password(&req.password)?;
+        if let Some(db) = &req.grant_db {
+            Self::validate_ident(db, "数据库名")?;
+        }
+        let inst = self.find_instance(container).await?;
+        let pass = inst.root_password.unwrap_or_default();
+        match inst.engine.as_str() {
+            "mysql" => {
+                let host = req.host.clone().unwrap_or_else(|| "%".to_string());
+                Self::validate_host(&host)?;
+                self.docker_exec(
+                    &inst.container_name,
+                    &[
+                        "mysql",
+                        "-uroot",
+                        &format!("-p{pass}"),
+                        "-e",
+                        &format!(
+                            "CREATE USER IF NOT EXISTS `{}`@`{}` IDENTIFIED BY '{}'",
+                            req.name, host, req.password
+                        ),
+                    ],
+                )
+                .await?;
+                if let Some(db) = &req.grant_db {
+                    self.docker_exec(
+                        &inst.container_name,
+                        &[
+                            "mysql",
+                            "-uroot",
+                            &format!("-p{pass}"),
+                            "-e",
+                            &format!(
+                                "GRANT ALL PRIVILEGES ON `{}`.* TO `{}`@`{}`",
+                                db, req.name, host
+                            ),
+                        ],
+                    )
+                    .await?;
+                }
+            }
+            "postgres" => {
+                self.docker_exec(
+                    &inst.container_name,
+                    &[
+                        "psql",
+                        "-U",
+                        "postgres",
+                        "-Atc",
+                        &format!("CREATE USER \"{}\" WITH PASSWORD '{}'", req.name, req.password),
+                    ],
+                )
+                .await?;
+                if let Some(db) = &req.grant_db {
+                    self.docker_exec(
+                        &inst.container_name,
+                        &[
+                            "psql",
+                            "-U",
+                            "postgres",
+                            "-Atc",
+                            &format!(
+                                "GRANT ALL PRIVILEGES ON DATABASE \"{}\" TO \"{}\"",
+                                db, req.name
+                            ),
+                        ],
+                    )
+                    .await?;
+                }
+            }
+            _ => return Err(AppError::BadRequest("该引擎暂不支持账号管理".into())),
+        }
+        Ok(())
+    }
+
+    /// 删除账号
+    pub async fn drop_account(&self, container: &str, name: &str, host: Option<&str>) -> AppResult<()> {
+        Self::validate_ident(name, "账号名")?;
+        let inst = self.find_instance(container).await?;
+        let pass = inst.root_password.unwrap_or_default();
+        match inst.engine.as_str() {
+            "mysql" => {
+                if name == "root" {
+                    return Err(AppError::BadRequest("不允许删除 root 账号".into()));
+                }
+                let h = host.unwrap_or("%");
+                Self::validate_host(h)?;
+                self.docker_exec(
+                    &inst.container_name,
+                    &[
+                        "mysql",
+                        "-uroot",
+                        &format!("-p{pass}"),
+                        "-e",
+                        &format!("DROP USER IF EXISTS `{}`@`{}`", name, h),
+                    ],
+                )
+                .await?;
+            }
+            "postgres" => {
+                if name == "postgres" {
+                    return Err(AppError::BadRequest("不允许删除 postgres 账号".into()));
+                }
+                self.docker_exec(
+                    &inst.container_name,
+                    &[
+                        "psql",
+                        "-U",
+                        "postgres",
+                        "-Atc",
+                        &format!("DROP ROLE IF EXISTS \"{}\"", name),
+                    ],
+                )
+                .await?;
+            }
+            _ => return Err(AppError::BadRequest("该引擎暂不支持账号管理".into())),
         }
         Ok(())
     }

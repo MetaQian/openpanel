@@ -6,6 +6,7 @@ import {
   Empty,
   Input,
   Popconfirm,
+  Select,
   Space,
   Table,
   Tag,
@@ -24,7 +25,7 @@ import {
   SaveOutlined,
 } from '@ant-design/icons';
 import { dbApi } from '../../api/db';
-import type { DbBackup, DbInfo, DbInstance } from '../../api/types';
+import type { DbAccount, DbBackup, DbInfo, DbInstance } from '../../api/types';
 import { formatBytes } from '../../utils/format';
 
 const ENGINE_COLOR: Record<string, string> = {
@@ -50,22 +51,34 @@ function ManageDrawer({
 }) {
   const [dbs, setDbs] = useState<DbInfo[]>([]);
   const [backups, setBackups] = useState<DbBackup[]>([]);
+  const [accounts, setAccounts] = useState<DbAccount[]>([]);
+  const [acctName, setAcctName] = useState('');
+  const [acctPwd, setAcctPwd] = useState('');
+  const [acctHost, setAcctHost] = useState('');
+  const [acctGrant, setAcctGrant] = useState<string | undefined>(undefined);
   const [newName, setNewName] = useState('');
   const [busy, setBusy] = useState(false);
   const [showPwd, setShowPwd] = useState(false);
 
+  const hasAccounts =
+    instance.engine === 'mysql' || instance.engine === 'postgres';
+
   const load = useCallback(async () => {
     try {
-      const [d, b] = await Promise.all([
+      const [d, b, a] = await Promise.all([
         dbApi.listDbs(instance.containerId),
         dbApi.backups(instance.containerId),
+        hasAccounts
+          ? dbApi.accounts(instance.containerId)
+          : Promise.resolve<DbAccount[]>([]),
       ]);
       setDbs(d);
       setBackups(b);
+      setAccounts(a);
     } catch {
       // 已提示
     }
-  }, [instance.containerId]);
+  }, [instance.containerId, hasAccounts]);
 
   useEffect(() => {
     void load();
@@ -105,6 +118,46 @@ function ManageDrawer({
     try {
       const b = await dbApi.backup(instance.containerId);
       message.success(`备份完成：${b.name}`);
+      void load();
+    } catch {
+      // 已提示
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createAccount = async () => {
+    const name = acctName.trim();
+    if (!name || !acctPwd) {
+      message.warning('请填写账号名和密码');
+      return;
+    }
+    setBusy(true);
+    try {
+      await dbApi.createAccount(instance.containerId, {
+        name,
+        password: acctPwd,
+        host: instance.engine === 'mysql' && acctHost.trim() ? acctHost.trim() : undefined,
+        grantDb: acctGrant,
+      });
+      message.success(`账号 ${name} 已创建`);
+      setAcctName('');
+      setAcctPwd('');
+      setAcctHost('');
+      setAcctGrant(undefined);
+      void load();
+    } catch {
+      // 已提示
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const dropAccount = async (name: string, host: string | null) => {
+    setBusy(true);
+    try {
+      await dbApi.dropAccount(instance.containerId, name, host);
+      message.success(`账号 ${name} 已删除`);
       void load();
     } catch {
       // 已提示
@@ -210,6 +263,89 @@ function ManageDrawer({
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无" /> }}
         />
       </Card>
+
+      {hasAccounts && (
+        <Card
+          size="small"
+          title="账号"
+          style={{ marginTop: 16 }}
+          extra={
+            <Space wrap>
+              <Input
+                style={{ width: 120 }}
+                placeholder="账号名"
+                value={acctName}
+                onChange={(e) => setAcctName(e.target.value)}
+              />
+              <Input.Password
+                style={{ width: 140 }}
+                placeholder="密码"
+                value={acctPwd}
+                onChange={(e) => setAcctPwd(e.target.value)}
+              />
+              {instance.engine === 'mysql' && (
+                <Input
+                  style={{ width: 100 }}
+                  placeholder="host %"
+                  value={acctHost}
+                  onChange={(e) => setAcctHost(e.target.value)}
+                />
+              )}
+              <Select
+                style={{ width: 140 }}
+                placeholder="授权库(可选)"
+                allowClear
+                value={acctGrant}
+                onChange={(v) => setAcctGrant(v)}
+                options={dbs
+                  .filter((d) => !d.system)
+                  .map((d) => ({ value: d.name, label: d.name }))}
+              />
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                loading={busy}
+                onClick={() => void createAccount()}
+              >
+                创建
+              </Button>
+            </Space>
+          }
+        >
+          <Table
+            rowKey={(r) => `${r.name}@${r.host ?? ''}`}
+            size="small"
+            dataSource={accounts}
+            pagination={false}
+            columns={[
+              { title: '账号', dataIndex: 'name' },
+              {
+                title: 'host',
+                dataIndex: 'host',
+                width: 140,
+                render: (v: string | null) => v ?? '-',
+              },
+              {
+                title: '',
+                key: 'op',
+                width: 90,
+                render: (_, row) => (
+                  <Popconfirm
+                    title={`删除账号 ${row.name}？`}
+                    description="此操作不可恢复"
+                    onConfirm={() => void dropAccount(row.name, row.host)}
+                  >
+                    <Button danger size="small" loading={busy}>
+                      删除
+                    </Button>
+                  </Popconfirm>
+                ),
+              },
+            ]}
+            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无账号" /> }}
+          />
+        </Card>
+      )}
 
       <Card
         size="small"

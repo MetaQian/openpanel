@@ -39,3 +39,25 @@ pub struct DbBackupDto {
 pub struct DbCreateRequest {
     pub name: String,
 }
+
+/// 数据库账号
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbAccountDto {
+    pub name: String,
+    /// mysql 的 user@host；redis 等无 host 概念时为 None
+    pub host: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbAccountCreateRequest {
+    pub name: String,
+    pub password: String,
+    /// mysql 专用，默认 %
+    #[serde(default)]
+    pub host: Option<String>,
+    /// 创建后授权的全库（可选）
+    #[serde(default)]
+    pub grant_db: Option<String>,
+}

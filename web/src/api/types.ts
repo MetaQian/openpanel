@@ -454,6 +454,11 @@ export interface DbBackup {
   createdAt: string;
 }
 
+export interface DbAccount {
+  name: string;
+  host: string | null;
+}
+
 /** 网站 */
 export interface Website {
   id: number;

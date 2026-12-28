@@ -148,6 +148,8 @@ pub fn router(state: AppState) -> Router {
         .route("/databases/{id}/dbs", get(db::list_dbs).post(db::create_db))
         .route("/databases/{id}/dbs/{name}", axum::routing::delete(db::drop_db))
         .route("/databases/{id}/backup", post(db::backup))
+        .route("/databases/{id}/accounts", get(db::list_accounts).post(db::create_account))
+        .route("/databases/{id}/accounts/{name}", axum::routing::delete(db::drop_account))
         .route("/databases/{id}/backups", get(db::list_backups))
         .route(
             "/databases/{id}/backups/{name}/download",

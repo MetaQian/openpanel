@@ -1,7 +1,7 @@
 import { message } from 'antd';
 import { useAuthStore } from '../stores/auth';
 import { api } from './client';
-import type { DbBackup, DbInfo, DbInstance } from './types';
+import type { DbAccount, DbBackup, DbInfo, DbInstance } from './types';
 
 export const dbApi = {
   instances: () => api.get<DbInstance[]>('/databases'),
@@ -12,6 +12,13 @@ export const dbApi = {
     api.del<void>(`/databases/${id}/dbs/${encodeURIComponent(name)}`),
   backup: (id: string) => api.post<DbBackup>(`/databases/${id}/backup`),
   backups: (id: string) => api.get<DbBackup[]>(`/databases/${id}/backups`),
+  accounts: (id: string) => api.get<DbAccount[]>(`/databases/${id}/accounts`),
+  createAccount: (id: string, body: { name: string; password: string; host?: string; grantDb?: string }) =>
+    api.post<void>(`/databases/${id}/accounts`, body),
+  dropAccount: (id: string, name: string, host?: string | null) =>
+    api.del<void>(
+      `/databases/${id}/accounts/${encodeURIComponent(name)}${host ? `?host=${encodeURIComponent(host)}` : ''}`,
+    ),
 
   /** 带认证头下载备份文件 */
   download: async (id: string, name: string) => {
