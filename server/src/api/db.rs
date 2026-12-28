@@ -34,7 +34,7 @@ pub async fn create_db(
     Path(id): Path<String>,
     Json(req): Json<DbCreateRequest>,
 ) -> AppResult<Json<()>> {
-    state.dbs.create_db(&id, &req.name).await?;
+    state.dbs.create_db(&id, &req).await?;
     Ok(Json(()))
 }
 

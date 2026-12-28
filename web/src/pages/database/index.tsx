@@ -42,6 +42,18 @@ const ENGINE_LABEL: Record<string, string> = {
   mongodb: 'MongoDB',
 };
 
+/** MySQL 字符集 → 可选排序规则 */
+const CHARSET_COLLATIONS: Record<string, string[]> = {
+  utf8mb4: ['utf8mb4_unicode_ci', 'utf8mb4_general_ci', 'utf8mb4_0900_ai_ci', 'utf8mb4_bin'],
+  utf8mb3: ['utf8mb3_unicode_ci', 'utf8mb3_general_ci'],
+  latin1: ['latin1_swedish_ci'],
+  gbk: ['gbk_chinese_ci'],
+  gb18030: ['gb18030_chinese_ci'],
+  ascii: ['ascii_general_ci'],
+  utf16: ['utf16_unicode_ci'],
+  utf32: ['utf32_unicode_ci'],
+};
+
 function ManageDrawer({
   instance,
   onClose,
@@ -57,6 +69,8 @@ function ManageDrawer({
   const [acctHost, setAcctHost] = useState('');
   const [acctGrant, setAcctGrant] = useState<string | undefined>(undefined);
   const [newName, setNewName] = useState('');
+  const [dbCharset, setDbCharset] = useState('utf8mb4');
+  const [dbCollation, setDbCollation] = useState('utf8mb4_unicode_ci');
   const [busy, setBusy] = useState(false);
   const [showPwd, setShowPwd] = useState(false);
 
@@ -91,7 +105,10 @@ function ManageDrawer({
     if (!name) return;
     setBusy(true);
     try {
-      await dbApi.createDb(instance.containerId, name);
+      await dbApi.createDb(instance.containerId, name, {
+        charset: dbCharset,
+        collation: dbCollation,
+      });
       message.success(`数据库 ${name} 已创建`);
       setNewName('');
       void load();
@@ -244,6 +261,31 @@ function ManageDrawer({
                 onChange={(e) => setNewName(e.target.value)}
                 onPressEnter={() => void create()}
               />
+                {instance.engine === 'mysql' && (
+                  <>
+                    <Select
+                      style={{ width: 110 }}
+                      value={dbCharset}
+                      onChange={(v) => {
+                        setDbCharset(v);
+                        setDbCollation(CHARSET_COLLATIONS[v]?.[0] ?? '');
+                      }}
+                      options={Object.keys(CHARSET_COLLATIONS).map((c) => ({
+                        value: c,
+                        label: c,
+                      }))}
+                    />
+                    <Select
+                      style={{ width: 170 }}
+                      value={dbCollation}
+                      onChange={(v) => setDbCollation(v)}
+                      options={(CHARSET_COLLATIONS[dbCharset] ?? []).map((c) => ({
+                        value: c,
+                        label: c,
+                      }))}
+                    />
+                  </>
+                )}
               <Button
                 type="primary"
                 icon={<PlusOutlined />}

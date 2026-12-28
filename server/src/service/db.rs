@@ -551,12 +551,34 @@ impl DbService {
     }
 
     /// 创建数据库（redis 不适用）
-    pub async fn create_db(&self, container: &str, name: &str) -> AppResult<()> {
+    pub async fn create_db(&self, container: &str, req: &crate::dto::DbCreateRequest) -> AppResult<()> {
+        let name = &req.name;
         Self::validate_name(name)?;
         let inst = self.find_instance(container).await?;
         let pass = inst.root_password.unwrap_or_default();
         match inst.engine.as_str() {
             "mysql" => {
+                let charset = req.charset.as_deref().unwrap_or("utf8mb4");
+                let collation = req
+                    .collation
+                    .as_deref()
+                    .unwrap_or("utf8mb4_unicode_ci");
+                const CHARSETS: [&str; 10] = [
+                    "utf8mb4", "utf8mb3", "latin1", "gbk", "gb18030", "ascii", "utf16", "utf16le",
+                    "utf32", "binary",
+                ];
+                const COLLATIONS: [&str; 12] = [
+                    "utf8mb4_unicode_ci", "utf8mb4_general_ci", "utf8mb4_0900_ai_ci",
+                    "utf8mb4_bin", "utf8mb3_unicode_ci", "utf8mb3_general_ci",
+                    "latin1_swedish_ci", "gbk_chinese_ci", "gb18030_chinese_ci",
+                    "ascii_general_ci", "utf16_unicode_ci", "utf32_unicode_ci",
+                ];
+                if !CHARSETS.contains(&charset) {
+                    return Err(AppError::BadRequest(format!("不支持的字符集: {charset}")));
+                }
+                if !COLLATIONS.contains(&collation) {
+                    return Err(AppError::BadRequest(format!("不支持的排序规则: {collation}")));
+                }
                 self.docker_exec(
                     &inst.container_name,
                     &[
@@ -565,7 +587,7 @@ impl DbService {
                         &format!("-p{pass}"),
                         "-e",
                         &format!(
-                            "CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+                            "CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET {charset} COLLATE {collation}"
                         ),
                     ],
                 )

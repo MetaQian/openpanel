@@ -38,6 +38,12 @@ pub struct DbBackupDto {
 #[serde(rename_all = "camelCase")]
 pub struct DbCreateRequest {
     pub name: String,
+    /// MySQL 字符集（白名单校验），缺省 utf8mb4
+    #[serde(default)]
+    pub charset: Option<String>,
+    /// MySQL 排序规则（白名单校验），缺省 utf8mb4_unicode_ci
+    #[serde(default)]
+    pub collation: Option<String>,
 }
 
 /// 数据库账号

@@ -6,8 +6,8 @@ import type { DbAccount, DbBackup, DbInfo, DbInstance } from './types';
 export const dbApi = {
   instances: () => api.get<DbInstance[]>('/databases'),
   listDbs: (id: string) => api.get<DbInfo[]>(`/databases/${id}/dbs`),
-  createDb: (id: string, name: string) =>
-    api.post<void>(`/databases/${id}/dbs`, { name }),
+  createDb: (id: string, name: string, opts?: { charset?: string; collation?: string }) =>
+    api.post<void>(`/databases/${id}/dbs`, { name, ...opts }),
   dropDb: (id: string, name: string) =>
     api.del<void>(`/databases/${id}/dbs/${encodeURIComponent(name)}`),
   backup: (id: string) => api.post<DbBackup>(`/databases/${id}/backup`),
