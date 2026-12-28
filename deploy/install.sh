@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# OpenPanel 一键部署脚本
+#
+# 用法（公开仓库直接跑；私有仓库设 GITHUB_TOKEN）：
+#   curl -fsSL https://raw.githubusercontent.com/MetaQian/openpanel/main/deploy/install.sh | bash
+#   GITHUB_TOKEN=ghp_xxx curl -fsSL .../install.sh | bash
+#
+# 行为：检测发行版/架构 → 缺 Docker 自动安装 → 下载预编译包 → 安装 systemd 服务并启动。
+# 已有数据目录 /opt/openpanel/data 不会被触碰。
+set -euo pipefail
+
+VERSION="${OPENPANEL_VERSION:-v0.1.0}"
+INSTALL_DIR="${OPENPANEL_INSTALL_DIR:-/opt/openpanel}"
+REPO="${OPENPANEL_REPO:-MetaQian/openpanel}"
+
+log() { echo "==> $*"; }
+die() { echo "错误: $*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "请以 root 运行（或 sudo bash）"
+
+# ---------- 系统检测 ----------
+[ -f /etc/os-release ] || die "无法识别系统（缺少 /etc/os-release）"
+. /etc/os-release
+OS_ID="${ID:-unknown}"
+OS_LIKE="${ID_LIKE:-}"
+case " ${OS_LIKE} ${OS_ID} " in
+  *debian*|*ubuntu*) PKG=apt ;;
+  *rhel*|*fedora*|*centos*) PKG=dnf ;;
+  *) die "暂不支持的发行版: ${OS_ID}（支持 Ubuntu/Debian/RHEL 系）" ;;
+esac
+
+[ -d /run/systemd/system ] || die "本系统没有 systemd（仅支持带 systemd 的发行版）"
+
+case "$(uname -m)" in
+  x86_64) OP_ARCH=x86_64 ;;
+  aarch64|arm64) OP_ARCH=aarch64 ;;
+  *) die "暂不支持的架构: $(uname -m)（支持 x86_64 / aarch64）" ;;
+esac
+
+# ---------- Docker ----------
+if ! command -v docker >/dev/null 2>&1; then
+  log "安装 Docker（${PKG}）..."
+  if [ "$PKG" = apt ]; then
+    apt-get update -qq
+    apt-get install -y -qq curl ca-certificates gnupg
+    install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL "https://download.docker.com/linux/${OS_ID}/gpg" \
+      | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
+https://download.docker.com/linux/${OS_ID} ${VERSION_CODENAME:-$(lsb_release -cs)} stable" \
+      > /etc/apt/sources.list.d/docker.list
+    apt-get update -qq
+    apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  else
+    dnf -y -q install dnf-plugins-core curl
+    dnf config-manager --add-repo "https://download.docker.com/linux/${OS_ID}/docker-ce.repo" \
+      || dnf -y -q install 'dnf-command(config-manager)' && dnf config-manager --add-repo "https://download.docker.com/linux/${OS_ID}/docker-ce.repo"
+    dnf -y -q install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  fi
+fi
+systemctl enable --now docker
+docker compose version >/dev/null 2>&1 || \
+  echo "警告: 未检测到 docker compose 插件，容器/编排功能将不可用" >&2
+
+# ---------- 下载预编译包 ----------
+AUTH=()
+[ -n "${GITHUB_TOKEN:-}" ] && AUTH=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+TARBALL="openpanel-${VERSION}-linux-${OP_ARCH}.tar.gz"
+URL="https://github.com/${REPO}/releases/download/${VERSION}/${TARBALL}"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+log "下载 ${URL}"
+curl -fL --retry 2 "${AUTH[@]}" -o "${TMP}/${TARBALL}" "${URL}" \
+  || die "下载失败（私有仓库需设置 GITHUB_TOKEN，或确认 ${VERSION} 已发布 ${OP_ARCH} 包）"
+
+log "安装到 ${INSTALL_DIR}"
+mkdir -p "${INSTALL_DIR}/bin" "${INSTALL_DIR}/web" "${INSTALL_DIR}/data"
+tar -xzf "${TMP}/${TARBALL}" -C "${TMP}"
+install -m 0755 "${TMP}/openpanel/bin/openpanel-server" "${INSTALL_DIR}/bin/openpanel-server"
+rm -rf "${INSTALL_DIR}/web/dist"
+cp -r "${TMP}/openpanel/web/dist" "${INSTALL_DIR}/web/dist"
+
+# ---------- systemd ----------
+log "写入 systemd 服务"
+cat > /etc/systemd/system/openpanel.service <<EOF
+[Unit]
+Description=OpenPanel Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=${INSTALL_DIR}
+ExecStart=${INSTALL_DIR}/bin/openpanel-server
+Restart=on-failure
+RestartSec=3
+Environment=RUST_LOG=openpanel_server=info,sqlx=warn
+Environment=OPENPANEL_DATA_DIR=${INSTALL_DIR}/data
+Environment=OPENPANEL_STATIC_DIR=${INSTALL_DIR}/web/dist
+Environment=OPENPANEL_APPS_REGISTRY=https://registry.jaricloud.ccwu.cc
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable openpanel
+systemctl restart openpanel
+sleep 1
+systemctl --no-pager status openpanel | head -n 4 || true
+
+IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+log "部署完成！访问地址: http://${IP:-<服务器IP>}:8090"

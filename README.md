@@ -47,17 +47,47 @@ make dev-web
 
 首次访问前端会自动进入「初始化」流程：创建管理员账号后即可登录。
 
-## 生产构建与部署
+## 部署
+
+### 一键部署（推荐）
+
+目标机器只需 systemd 和外网。脚本会：检测发行版/架构 → 缺 Docker 自动安装 →
+从 GitHub Releases 下载对应架构的 musl 静态二进制 + 前端产物 → 安装 systemd 服务并启动。
+已有数据目录（`/opt/openpanel/data`）不会被触碰，可重复执行升级。
 
 ```bash
-make build          # 构建前端 dist + 后端 release 二进制
-./deploy/deploy.sh  # 同步到目标服务器并构建、注册 systemd 服务
+# 公开仓库直接执行；私有仓库需先 export GITHUB_TOKEN
+export GITHUB_TOKEN=ghp_xxx   # 私有仓库必填，公开仓库不需要
+curl -fsSL https://raw.githubusercontent.com/MetaQian/openpanel/main/deploy/install.sh | bash
 ```
 
-部署脚本默认目标为 `root@192.168.1.103`，可通过环境变量覆盖：
+可覆盖的环境变量：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `OPENPANEL_VERSION` | `v0.1.0` | 发布的 Release 版本 |
+| `OPENPANEL_INSTALL_DIR` | `/opt/openpanel` | 安装目录 |
+| `OPENPANEL_REPO` | `MetaQian/openpanel` | 仓库（fork 时可改） |
+
+### 已适配的操作系统与架构
+
+| 发行版 | 版本 | 架构 | 状态 |
+| --- | --- | --- | --- |
+| Ubuntu | 20.04 / 22.04 / 24.04 | x86_64 | ✅ 24.04 实测通过 |
+| Ubuntu / Debian | 20.04+ / 11+ | aarch64 | 已提供包，待实机验证 |
+| Debian | 11 / 12 | x86_64 | 支持 |
+| Rocky / Alma / CentOS | 8+ | x86_64 / aarch64 | 支持 |
+| Fedora | 近期版本 | x86_64 | 支持 |
+
+要求：带 systemd 的发行版；Docker（缺失时脚本用官方源自动安装）；
+目标机**不需要** Rust / Node 环境。默认端口 `8090`，首次访问进入初始化向导。
+
+### 源码部署（开发用）
 
 ```bash
-OPENPANEL_TARGET=user@host ./deploy/deploy.sh
+make build                          # 构建前端 dist + 后端 release 二进制
+./deploy/deploy-bin.sh              # 交叉编译 musl 静态二进制并推送到目标机
+OPENPANEL_TARGET=user@host ./deploy/deploy-bin.sh   # 指定目标机
 ```
 
 详见 [deploy/README.md](deploy/README.md)。
