@@ -76,7 +76,7 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
     }
     const t = setTimeout(() => {
       appstoreApi
-        .portCheck(port)
+        .portCheck(port, externalAccess)
         .then((r) => {
           setHostPortWarn(
             r.free
@@ -87,7 +87,7 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
         .catch(() => setHostPortWarn(null));
     }, 400);
     return () => clearTimeout(t);
-  }, [params]);
+  }, [params, externalAccess]);
 
   const toggleEditCompose = async (v: boolean) => {
     setEditCompose(v);

@@ -140,9 +140,34 @@ pub fn list_ports() -> PortsResponse {
     }
 }
 
-/// 指定端口的占用情况（应用启动预检用）
-pub fn port_holder(port: u16) -> Option<PortInfo> {
-    list_ports().items.into_iter().find(|i| i.port == port)
+/// 监听地址归一化：只区分 回环 / 通配 / 其他
+fn normalize_listen_addr(addr: &str) -> &'static str {
+    if addr.starts_with("00000000") || addr == "::" || addr == "0.0.0.0" {
+        "0.0.0.0"
+    } else if addr == "127.0.0.1" {
+        "127.0.0.1"
+    } else {
+        "other"
+    }
+}
+
+/// 端口冲突判定（对齐 Docker 实际行为）：
+/// - 回环绑定（127.0.0.1）与已有回环或通配监听冲突；
+/// - 通配绑定（0.0.0.0）与通配或其他特定地址冲突，但允许与纯回环共存
+///   （Docker 的 iptables DNAT 按目标地址分流，二者可并存）
+pub fn port_conflict(port: u16, bind_addr: &str) -> Option<PortInfo> {
+    let bind = normalize_listen_addr(bind_addr);
+    list_ports()
+        .items
+        .into_iter()
+        .filter(|i| i.port == port)
+        .find(|i| {
+            let existing = normalize_listen_addr(&i.local_address);
+            match bind {
+                "127.0.0.1" => existing == "127.0.0.1" || existing == "0.0.0.0",
+                _ => existing != "127.0.0.1",
+            }
+        })
 }
 
 #[cfg(target_os = "linux")]

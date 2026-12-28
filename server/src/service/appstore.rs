@@ -504,15 +504,20 @@ pub async fn install(
     }
 
     let env = build_env(&yaml, req, &meta)?;
-    // 启动前端口预检：HOST_PORT 在宿主机上不能已被占用
+    // 启动前端口预检：按实际绑定地址判定（外部访问=0.0.0.0，否则=127.0.0.1）
     if let Some(port) = env.get("HOST_PORT").and_then(|v| v.parse::<u16>().ok()) {
-        if let Some(holder) = process::port_holder(port) {
+        let bind = if req.external_access {
+            "0.0.0.0"
+        } else {
+            "127.0.0.1"
+        };
+        if let Some(holder) = process::port_conflict(port, bind) {
             let who = holder
                 .process
                 .map(|p| format!("，占用进程: {p}"))
                 .unwrap_or_default();
             return Err(AppError::BadRequest(format!(
-                "端口 {port} 已被占用{who}，请更换主机端口"
+                "端口 {port}（绑定 {bind}）已被占用{who}，请更换主机端口"
             )));
         }
     }

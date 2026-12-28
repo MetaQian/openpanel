@@ -5,7 +5,10 @@ export const appstoreApi = {
   sync: () => api.post<number>('/apps/sync'),
   catalog: () => api.get<AppMeta[]>('/apps/catalog'),
   template: (key: string) => api.get<string>(`/apps/template?key=${encodeURIComponent(key)}`),
-  portCheck: (port: number) => api.get<PortCheckResult>(`/apps/port-check?port=${port}`),
+  portCheck: (port: number, external: boolean) =>
+    api.get<PortCheckResult>(
+      `/apps/port-check?port=${port}&addr=${external ? '0.0.0.0' : '127.0.0.1'}`,
+    ),
   installed: () => api.get<AppInstall[]>('/apps/installed'),
   install: (body: AppInstallBody) => api.post<string>('/apps/install', body),
   uninstall: (id: number) => api.post<void>('/apps/uninstall', { id }),

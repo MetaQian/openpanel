@@ -40,6 +40,9 @@ pub struct TemplateQuery {
 #[derive(serde::Deserialize)]
 pub struct PortCheckQuery {
     pub port: u16,
+    /// 绑定地址：0.0.0.0（外部访问）或 127.0.0.1（默认）
+    #[serde(default)]
+    pub addr: Option<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -53,7 +56,8 @@ pub struct PortCheckResponse {
 pub async fn port_check(
     Query(q): Query<PortCheckQuery>,
 ) -> AppResult<Json<PortCheckResponse>> {
-    match process::port_holder(q.port) {
+    let bind = q.addr.as_deref().unwrap_or("127.0.0.1");
+    match process::port_conflict(q.port, bind) {
         Some(h) => Ok(Json(PortCheckResponse {
             free: false,
             process: h.process,
