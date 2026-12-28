@@ -26,6 +26,12 @@ export default function BasicLayout() {
     return segments.length > 1 ? [`/${segments[0]}`] : [];
   }, [location.pathname]);
 
+  // 非管理员不显示用户管理入口
+  const visibleMenu = useMemo(() => {
+    if (user?.role === 'admin') return menuItems;
+    return menuItems.filter((m) => (m as { key?: string }).key !== '/users');
+  }, [user]);
+
   const userMenu: MenuProps['items'] = [
     { key: 'profile', icon: <UserOutlined />, label: '账号设置' },
     { type: 'divider' },
@@ -62,7 +68,7 @@ export default function BasicLayout() {
             mode="inline"
             selectedKeys={[location.pathname]}
             defaultOpenKeys={defaultOpenKeys}
-            items={menuItems}
+            items={visibleMenu}
             onClick={({ key }) => navigate(key)}
             style={{ borderInlineEnd: 'none' }}
           />

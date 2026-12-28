@@ -12,6 +12,7 @@ import {
 import { SaveOutlined } from '@ant-design/icons';
 import { systemApi } from '../../api/system';
 import { appstoreApi } from '../../api/appstore';
+import { authApi } from '../../api/auth';
 import type { SystemInfo } from '../../api/types';
 
 export default function SettingPage() {
@@ -22,6 +23,29 @@ export default function SettingPage() {
   const [savingTz, setSavingTz] = useState(false);
   const [registryUrl, setRegistryUrl] = useState('');
   const [savingReg, setSavingReg] = useState(false);
+  const [pwdOld, setPwdOld] = useState('');
+  const [pwdNew, setPwdNew] = useState('');
+  const [pwdConfirm, setPwdConfirm] = useState('');
+  const [savingPwd, setSavingPwd] = useState(false);
+
+  const savePwd = async () => {
+    if (pwdNew !== pwdConfirm) {
+      message.warning('两次输入的新密码不一致');
+      return;
+    }
+    setSavingPwd(true);
+    try {
+      await authApi.changePassword({ oldPassword: pwdOld, newPassword: pwdNew });
+      message.success('密码已修改');
+      setPwdOld('');
+      setPwdNew('');
+      setPwdConfirm('');
+    } catch {
+      // 已提示
+    } finally {
+      setSavingPwd(false);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -169,6 +193,39 @@ export default function SettingPage() {
           <div style={{ marginTop: 8, fontSize: 12, color: '#646a73' }}>
             应用商店从该地址同步应用信息（打开商店及每 10 分钟自动同步）；留空则仅用内置模板。
             默认公共仓库：<a href="https://registry.jaricloud.ccwu.cc" target="_blank" rel="noreferrer">https://registry.jaricloud.ccwu.cc</a>
+          </div>
+        </Card>
+        <Card title="修改密码" size="small">
+          <Space wrap>
+            <Input.Password
+              style={{ width: 200 }}
+              placeholder="原密码"
+              value={pwdOld}
+              onChange={(e) => setPwdOld(e.target.value)}
+            />
+            <Input.Password
+              style={{ width: 200 }}
+              placeholder="新密码"
+              value={pwdNew}
+              onChange={(e) => setPwdNew(e.target.value)}
+            />
+            <Input.Password
+              style={{ width: 200 }}
+              placeholder="确认新密码"
+              value={pwdConfirm}
+              onChange={(e) => setPwdConfirm(e.target.value)}
+            />
+            <Button
+              type="primary"
+              icon={<SaveOutlined />}
+              loading={savingPwd}
+              onClick={() => void savePwd()}
+            >
+              保存
+            </Button>
+          </Space>
+          <div style={{ marginTop: 8, fontSize: 12, color: '#646a73' }}>
+            修改仅影响当前账号的登录密码，已登录的其他会话在令牌过期前仍有效。
           </div>
         </Card>
       </Space>

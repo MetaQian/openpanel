@@ -22,6 +22,7 @@ pub mod system;
 pub mod toolbox;
 pub mod files;
 pub mod dashboard;
+pub mod users;
 
 /// 构建应用路由
 pub fn router(state: AppState) -> Router {
@@ -33,7 +34,18 @@ pub fn router(state: AppState) -> Router {
                 .route("/setup", post(auth::setup))
                 .route("/login", post(auth::login))
                 .route("/profile", get(auth::profile))
-                .route("/logout", post(auth::logout)),
+                .route("/logout", post(auth::logout))
+                .route("/password", post(auth::change_password)),
+        )
+        .nest(
+            "/users",
+            Router::new()
+                .route("/", get(users::list).post(users::create))
+                .route(
+                    "/{id}",
+                    axum::routing::put(users::update).delete(users::delete),
+                )
+                .route("/{id}/password", post(users::reset_password)),
         )
         .nest(
             "/dashboard",

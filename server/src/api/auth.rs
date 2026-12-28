@@ -88,3 +88,19 @@ fn build_auth_response(state: &AppState, user: UserRow) -> AppResult<AuthRespons
         },
     })
 }
+
+#[derive(serde::Deserialize)]
+pub struct ChangePasswordRequest {
+    pub old_password: String,
+    pub new_password: String,
+}
+
+/// POST /api/v1/auth/password — 修改自己的密码
+pub async fn change_password(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<ChangePasswordRequest>,
+) -> AppResult<Json<()>> {
+    auth::change_password(&state.db, user.id, &req.old_password, &req.new_password).await?;
+    Ok(Json(()))
+}

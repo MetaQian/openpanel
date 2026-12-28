@@ -9,6 +9,7 @@ import {
   GlobalOutlined,
   SettingOutlined,
   ShopOutlined,
+  TeamOutlined,
   ToolOutlined,
 } from '@ant-design/icons';
 
@@ -70,5 +71,6 @@ export const menuItems: MenuItem[] = [
   { key: '/cronjob', icon: <ClockCircleOutlined />, label: '计划任务' },
   { key: '/toolbox', icon: <ToolOutlined />, label: '工具箱' },
   { key: '/log', icon: <FileTextOutlined />, label: '日志' },
+  { key: '/users', icon: <TeamOutlined />, label: '用户管理' },
   { key: '/setting', icon: <SettingOutlined />, label: '面板设置' },
 ];

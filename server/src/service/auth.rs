@@ -149,3 +149,110 @@ pub fn decode_token(secret: &str, token: &str) -> AppResult<Claims> {
         .map_err(|_| AppError::Unauthenticated)?;
     Ok(data.claims)
 }
+
+/// 用户档案（不含密码哈希）
+#[derive(sqlx::FromRow, serde::Serialize)]
+pub struct UserProfile {
+    pub id: i64,
+    pub username: String,
+    pub nickname: String,
+    pub role: String,
+    pub status: String,
+    pub created_at: String,
+}
+
+pub async fn list_users(pool: &SqlitePool) -> AppResult<Vec<UserProfile>> {
+    Ok(sqlx::query_as(
+        "SELECT id, username, nickname, role, status, created_at FROM users ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+/// 修改自己的密码（校验原密码）
+pub async fn change_password(
+    pool: &SqlitePool,
+    user_id: i64,
+    old: &str,
+    new: &str,
+) -> AppResult<()> {
+    validate_password(new)?;
+    let row = find_user_by_id(pool, user_id)
+        .await?
+        .ok_or_else(|| AppError::BadRequest("用户不存在".into()))?;
+    if !verify_password(old, &row.password_hash) {
+        return Err(AppError::BadRequest("原密码错误".into()));
+    }
+    let hash = hash_password(new)?;
+    sqlx::query("UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?")
+        .bind(&hash)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// 管理员重置指定用户密码
+pub async fn reset_password(pool: &SqlitePool, user_id: i64, new: &str) -> AppResult<()> {
+    validate_password(new)?;
+    let hash = hash_password(new)?;
+    let res =
+        sqlx::query("UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?")
+            .bind(&hash)
+            .bind(user_id)
+            .execute(pool)
+            .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::BadRequest("用户不存在".into()));
+    }
+    Ok(())
+}
+
+/// 更新昵称 / 角色
+pub async fn update_user(
+    pool: &SqlitePool,
+    user_id: i64,
+    nickname: Option<&str>,
+    role: Option<&str>,
+) -> AppResult<()> {
+    if let Some(r) = role {
+        if r != "admin" && r != "user" {
+            return Err(AppError::BadRequest("角色仅支持 admin / user".into()));
+        }
+    }
+    let row = find_user_by_id(pool, user_id)
+        .await?
+        .ok_or_else(|| AppError::BadRequest("用户不存在".into()))?;
+    let nickname = nickname.unwrap_or(&row.nickname).to_string();
+    let role = role.unwrap_or(&row.role).to_string();
+    sqlx::query("UPDATE users SET nickname = ?, role = ?, updated_at = datetime('now') WHERE id = ?")
+        .bind(nickname)
+        .bind(role)
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// 删除用户（不能删自己；至少保留一个管理员）
+pub async fn delete_user(pool: &SqlitePool, user_id: i64, actor_id: i64) -> AppResult<()> {
+    if user_id == actor_id {
+        return Err(AppError::BadRequest("不能删除当前登录账号".into()));
+    }
+    let row = find_user_by_id(pool, user_id)
+        .await?
+        .ok_or_else(|| AppError::BadRequest("用户不存在".into()))?;
+    if row.role == "admin" {
+        let admins = sqlx::query_as::<_, (i64,)>("SELECT COUNT(*) FROM users WHERE role = 'admin'")
+            .fetch_one(pool)
+            .await?;
+        if admins.0 <= 1 {
+            return Err(AppError::BadRequest("至少保留一个管理员账号".into()));
+        }
+    }
+    sqlx::query("DELETE FROM users WHERE id = ?")
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}

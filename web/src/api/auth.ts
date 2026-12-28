@@ -14,4 +14,7 @@ export const authApi = {
   profile: () => api.get<UserInfo>('/auth/profile'),
   /** 登出 */
   logout: () => api.post<void>('/auth/logout'),
+  /** 修改自己的密码 */
+  changePassword: (body: { oldPassword: string; newPassword: string }) =>
+    api.post<void>('/auth/password', body),
 };

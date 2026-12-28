@@ -6,6 +6,16 @@ export interface UserInfo {
   role: string;
 }
 
+/** 用户档案（用户管理） */
+export interface UserProfile {
+  id: number;
+  username: string;
+  nickname: string;
+  role: string;
+  status: string;
+  createdAt: string;
+}
+
 /** 认证成功响应 */
 export interface AuthResponse {
   token: string;

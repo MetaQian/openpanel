@@ -14,6 +14,7 @@ import NetworkPage from './pages/network';
 import DiskPage from './pages/disk';
 import SshPage from './pages/ssh';
 import SettingPage from './pages/setting';
+import UsersPage from './pages/users';
 import ContainerOverviewPage from './pages/container/overview';
 import ContainersPage from './pages/container/containers';
 import ImagesPage from './pages/container/images';
@@ -93,6 +94,7 @@ export default function App() {
         <Route path="toolbox" element={<ToolboxPage />} />
         <Route path="appstore" element={<AppStorePage />} />
         <Route path="setting" element={<SettingPage />} />
+        <Route path="users" element={<UsersPage />} />
         <Route path="*" element={<ResolvedPage />} />
       </Route>
     </Routes>
