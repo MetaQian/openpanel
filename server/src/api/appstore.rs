@@ -6,6 +6,7 @@ use crate::dto::{AppInstall, AppInstallRequest, AppMeta, AppUninstallRequest};
 use crate::error::{AppError, AppResult};
 use crate::middleware::auth::AuthUser;
 use crate::service::appstore;
+use crate::service::process;
 use crate::state::AppState;
 
 /// GET /api/v1/apps/catalog
@@ -34,6 +35,36 @@ pub async fn sync(
 #[derive(serde::Deserialize)]
 pub struct TemplateQuery {
     pub key: String,
+}
+
+#[derive(serde::Deserialize)]
+pub struct PortCheckQuery {
+    pub port: u16,
+}
+
+#[derive(serde::Serialize)]
+pub struct PortCheckResponse {
+    pub free: bool,
+    pub process: Option<String>,
+    pub pid: Option<u32>,
+}
+
+/// GET /api/v1/apps/port-check?port= —— 主机端口占用预检（安装抽屉实时提示用）
+pub async fn port_check(
+    Query(q): Query<PortCheckQuery>,
+) -> AppResult<Json<PortCheckResponse>> {
+    match process::port_holder(q.port) {
+        Some(h) => Ok(Json(PortCheckResponse {
+            free: false,
+            process: h.process,
+            pid: h.pid,
+        })),
+        None => Ok(Json(PortCheckResponse {
+            free: true,
+            process: None,
+            pid: None,
+        })),
+    }
 }
 
 /// GET /api/v1/apps/template?key=xxx —— 返回应用的 compose 模板（安装抽屉编辑用）

@@ -9,7 +9,7 @@ use crate::dto::{
     AddRuleRequest, AppInstall, AppInstallRequest, AppMeta, AppParam, DeleteRuleRequest,
 };
 use crate::error::{AppError, AppResult};
-use crate::service::{compose, firewall, tasks};
+use crate::service::{compose, firewall, process, tasks};
 
 fn param(
     key: &str,
@@ -504,6 +504,18 @@ pub async fn install(
     }
 
     let env = build_env(&yaml, req, &meta)?;
+    // 启动前端口预检：HOST_PORT 在宿主机上不能已被占用
+    if let Some(port) = env.get("HOST_PORT").and_then(|v| v.parse::<u16>().ok()) {
+        if let Some(holder) = process::port_holder(port) {
+            let who = holder
+                .process
+                .map(|p| format!("，占用进程: {p}"))
+                .unwrap_or_default();
+            return Err(AppError::BadRequest(format!(
+                "端口 {port} 已被占用{who}，请更换主机端口"
+            )));
+        }
+    }
     // 先写 .env 再写 compose 文件：save_file 的 config 校验需要 .env 提供变量值
     compose::write_env(data_dir, name, &env_content(&meta, &env, req.external_access)).await?;
     compose::save_file(data_dir, name, &yaml).await?;

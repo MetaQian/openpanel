@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use sysinfo::{ProcessesToUpdate, System, Users};
 
-use crate::dto::{PortsResponse, ProcessInfo, ProcessListQuery, ProcessListResponse};
+use crate::dto::{PortInfo, PortsResponse, ProcessInfo, ProcessListQuery, ProcessListResponse};
 use crate::error::{AppError, AppResult};
 
 pub struct ProcessService {
@@ -140,11 +140,14 @@ pub fn list_ports() -> PortsResponse {
     }
 }
 
+/// 指定端口的占用情况（应用启动预检用）
+pub fn port_holder(port: u16) -> Option<PortInfo> {
+    list_ports().items.into_iter().find(|i| i.port == port)
+}
+
 #[cfg(target_os = "linux")]
 fn list_ports_linux() -> PortsResponse {
     use std::collections::HashMap;
-
-    use crate::dto::PortInfo;
 
     // socket inode -> (pid, 进程名)
     let mut socket_inodes: HashMap<u64, (u32, String)> = HashMap::new();

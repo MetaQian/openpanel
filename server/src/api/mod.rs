@@ -119,6 +119,7 @@ pub fn router(state: AppState) -> Router {
         .route("/logs/system", get(logs::system))
         .route("/apps/catalog", get(appstore::catalog))
         .route("/apps/template", get(appstore::template))
+        .route("/apps/port-check", get(appstore::port_check))
         .route("/apps/sync", post(appstore::sync))
         .route("/apps/installed", get(appstore::installed))
         .route("/apps/install", post(appstore::install))

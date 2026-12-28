@@ -244,6 +244,12 @@ export interface AppInstallBody {
   composeOverride?: string;
 }
 
+export interface PortCheckResult {
+  free: boolean;
+  process?: string | null;
+  pid?: number | null;
+}
+
 /** 防火墙规则 */
 export interface FirewallRule {
   port: string;

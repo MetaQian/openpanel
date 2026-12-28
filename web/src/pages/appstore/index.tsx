@@ -33,6 +33,7 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
   const [submitting, setSubmitting] = useState(false);
   const [editCompose, setEditCompose] = useState(false);
   const [composeText, setComposeText] = useState('');
+  const [hostPortWarn, setHostPortWarn] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -57,12 +58,36 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
     setExternalAccess(false);
     setEditCompose(false);
     setComposeText('');
+    setHostPortWarn(null);
     const initial: Record<string, string> = {};
     app.params.forEach((p) => {
       initial[p.key] = p.default ?? '';
     });
     setParams(initial);
   };
+
+  // HOST_PORT 防抖预检：提前提示端口占用，避免安装时才报错
+  useEffect(() => {
+    const raw = (params['HOST_PORT'] ?? '').trim();
+    const port = Number(raw);
+    if (!raw || !Number.isInteger(port) || port <= 0 || port > 65535) {
+      setHostPortWarn(null);
+      return;
+    }
+    const t = setTimeout(() => {
+      appstoreApi
+        .portCheck(port)
+        .then((r) => {
+          setHostPortWarn(
+            r.free
+              ? null
+              : `端口 ${port} 已被占用${r.process ? `（${r.process}）` : ''}，请更换`,
+          );
+        })
+        .catch(() => setHostPortWarn(null));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [params]);
 
   const toggleEditCompose = async (v: boolean) => {
     setEditCompose(v);
@@ -188,6 +213,14 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
                   style={{ fontSize: 12, display: 'block', marginTop: 2 }}
                 >
                   {p.hint}
+                </Typography.Text>
+              )}
+              {p.key === 'HOST_PORT' && hostPortWarn && (
+                <Typography.Text
+                  type="warning"
+                  style={{ fontSize: 12, display: 'block', marginTop: 2 }}
+                >
+                  {hostPortWarn}
                 </Typography.Text>
               )}
             </div>
