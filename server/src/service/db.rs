@@ -11,6 +11,17 @@ pub struct DbService {
     data_dir: PathBuf,
 }
 
+/// redis-cli 参数：有密码时带 -a
+fn redis_cli_args<'a>(pass: &'a str, cmd: &[&'a str]) -> Vec<&'a str> {
+    let mut args = vec!["redis-cli"];
+    if !pass.is_empty() {
+        args.push("-a");
+        args.push(pass);
+    }
+    args.extend_from_slice(cmd);
+    args
+}
+
 impl DbService {
     pub fn new(docker: std::sync::Arc<DockerService>, data_dir: PathBuf) -> Self {
         Self { docker, data_dir }
@@ -84,6 +95,22 @@ impl DbService {
                 if let Some(v) = e.strip_prefix(key) {
                     if !v.is_empty() {
                         return Some(v.to_string());
+                    }
+                }
+            }
+        }
+        // redis 等通过启动参数 --requirepass 设置密码
+        let cmd_out = tokio::process::Command::new("docker")
+            .args(["inspect", "--format", "{{json .Config.Cmd}}", container])
+            .output()
+            .await
+            .ok()?;
+        if cmd_out.status.success() {
+            let cmd: Vec<String> = serde_json::from_slice(cmd_out.stdout.as_slice()).unwrap_or_default();
+            if let Some(pos) = cmd.iter().position(|s| s == "--requirepass") {
+                if let Some(v) = cmd.get(pos + 1) {
+                    if !v.is_empty() {
+                        return Some(v.clone());
                     }
                 }
             }
@@ -211,7 +238,10 @@ impl DbService {
             }
             "redis" => {
                 let text = self
-                    .docker_exec(&inst.container_name, &["redis-cli", "INFO", "keyspace"])
+                    .docker_exec(
+                        &inst.container_name,
+                        &redis_cli_args(&pass, &["INFO", "keyspace"]),
+                    )
                     .await?;
                 let mut out = Vec::new();
                 for line in text.lines() {
@@ -321,7 +351,7 @@ impl DbService {
                 self.stat_backup(&file).await
             }
             "redis" => {
-                self.docker_exec(&inst.container_name, &["redis-cli", "BGSAVE"])
+                self.docker_exec(&inst.container_name, &redis_cli_args(&pass, &["BGSAVE"]))
                     .await?;
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                 let file = dir.join(format!("{ts}.rdb"));
