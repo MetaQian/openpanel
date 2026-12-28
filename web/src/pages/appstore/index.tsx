@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button,
   Card,
@@ -15,7 +15,6 @@ import {
   Switch,
   Table,
   Tabs,
-  Tag,
   Typography,
   message,
 } from 'antd';
@@ -42,6 +41,42 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
   const [pullImage, setPullImage] = useState(true);
   const [hostCores, setHostCores] = useState(0);
   const [hostMemMb, setHostMemMb] = useState(0);
+  const [category, setCategory] = useState('全部');
+
+  const CATEGORY_ORDER = ['数据库', 'Web', '监控', '工具'];
+  const categories = useMemo(() => {
+    const set = new Set(apps.map((a) => a.category || '其他'));
+    return Array.from(set).sort((a, b) => {
+      const ia = CATEGORY_ORDER.indexOf(a);
+      const ib = CATEGORY_ORDER.indexOf(b);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+  }, [apps]);
+  const categoryOptions = useMemo(
+    () => [
+      { value: '全部', label: '全部分类' },
+      ...categories.map((c) => ({
+        value: c,
+        label: `${c} (${apps.filter((a) => (a.category || '其他') === c).length})`,
+      })),
+    ],
+    [categories, apps],
+  );
+  const shown = useMemo(
+    () =>
+      category === '全部'
+        ? apps
+        : apps.filter((a) => (a.category || '其他') === category),
+    [apps, category],
+  );
+  const groups = useMemo(() => {
+    const map = new Map<string, AppMeta[]>();
+    for (const a of shown) {
+      const c = a.category || '其他';
+      map.set(c, [...(map.get(c) ?? []), a]);
+    }
+    return Array.from(map.entries());
+  }, [shown]);
 
   useEffect(() => {
     dashboardApi
@@ -148,33 +183,47 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
   return (
     <div>
       <Space style={{ marginBottom: 12 }}>
+        <Select
+          style={{ width: 180 }}
+          value={category}
+          onChange={setCategory}
+          options={categoryOptions}
+        />
         <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
           刷新
         </Button>
       </Space>
-      <Row gutter={[16, 16]}>
-        {apps.map((app) => (
-          <Col xs={24} sm={12} xl={8} key={app.key}>
-            <Card
-              size="small"
-              title={
-                <Space>
-                  <span>{app.name}</span>
-                  <Tag color="blue">{app.category}</Tag>
-                </Space>
-              }
-              extra={
-                <Button type="primary" size="small" onClick={() => openInstall(app)}>
-                  安装
-                </Button>
-              }
+      {groups.map(([cat, list]) => (
+        <div key={cat}>
+          <Typography.Title level={5} style={{ margin: '16px 0 12px' }}>
+            {cat}
+            <Typography.Text
+              type="secondary"
+              style={{ fontSize: 12, marginLeft: 8, fontWeight: 400 }}
             >
-              <Typography.Text type="secondary">{app.description}</Typography.Text>
-            </Card>
-          </Col>
-        ))}
-        {!apps.length && !loading && <Empty description="暂无应用" />}
-      </Row>
+              {list.length} 个应用
+            </Typography.Text>
+          </Typography.Title>
+          <Row gutter={[16, 16]}>
+            {list.map((app) => (
+              <Col xs={24} sm={12} xl={8} key={app.key}>
+                <Card
+                  size="small"
+                  title={app.name}
+                  extra={
+                    <Button type="primary" size="small" onClick={() => openInstall(app)}>
+                      安装
+                    </Button>
+                  }
+                >
+                  <Typography.Text type="secondary">{app.description}</Typography.Text>
+                </Card>
+              </Col>
+            ))}
+          </Row>
+        </div>
+      ))}
+      {!shown.length && !loading && <Empty description="暂无应用" />}
 
       <Drawer
         title={`安装 ${installTarget?.name ?? ''}`}

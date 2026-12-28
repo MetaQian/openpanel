@@ -176,7 +176,7 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
                 key: "uptime-kuma".into(),
                 name: "Uptime Kuma".into(),
                 description: "服务可用性监控".into(),
-                category: "工具".into(),
+                category: "监控".into(),
                 params: vec![
                     version_param(&["1", "latest"], "1"),
                     param("HOST_PORT", "主机端口", "text", Some("3001"), true),
