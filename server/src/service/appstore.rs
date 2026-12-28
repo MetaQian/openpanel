@@ -196,6 +196,48 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
     ]
 }
 
+/// 读取运行时设置（DB 持久化）
+pub async fn get_setting(pool: &SqlitePool, key: &str) -> Option<String> {
+    sqlx::query_as::<_, (String,)>("SELECT value FROM app_settings WHERE key = ?")
+        .bind(key)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .map(|(v,)| v)
+}
+
+/// 写入运行时设置
+pub async fn set_setting(pool: &SqlitePool, key: &str, value: &str) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO app_settings (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+         updated_at = datetime('now')",
+    )
+    .bind(key)
+    .bind(value)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+const KEY_REGISTRY_URL: &str = "apps_registry_url";
+
+/// 线上仓库生效地址：DB 设置（空串表示禁用远程）> 环境变量 > None
+pub async fn resolve_registry_url(
+    pool: &SqlitePool,
+    env_url: Option<&str>,
+) -> Option<String> {
+    if let Some(v) = get_setting(pool, KEY_REGISTRY_URL).await {
+        let t = v.trim();
+        return if t.is_empty() { None } else { Some(t.to_string()) };
+    }
+    env_url
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
 // ---------------------------------------------------------------------------
 // 线上仓库（Cloudflare Worker）：同步到本地 SQLite 持久化，商店读本地
 // ---------------------------------------------------------------------------
@@ -377,12 +419,15 @@ pub async fn resolve_app(
 
 /// 后台周期同步（每 10 分钟）；未配置线上仓库则不启动
 pub fn spawn_sync(pool: SqlitePool, registry_url: Option<String>) {
-    let Some(url) = registry_url else { return };
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(600));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             ticker.tick().await;
+            // 每轮重新解析：设置页改地址后立即生效，无需重启
+            let Some(url) = resolve_registry_url(&pool, registry_url.as_deref()).await else {
+                continue;
+            };
             if let Err(e) = sync_catalog(&pool, &url).await {
                 tracing::warn!("周期同步线上应用仓库失败: {e}");
             }

@@ -49,6 +49,17 @@ make dev-web
 
 ## 部署
 
+### 线上应用仓库
+
+应用商店的应用信息来自线上软件仓库（默认公共仓库
+<https://registry.jaricloud.ccwu.cc>，源码见
+[openpanel-apps-registry](https://github.com/MetaQian/openpanel-apps-registry)）。
+
+- 仓库地址可在「设置 → 线上应用仓库」修改（DB 持久化，改完即生效），
+  留空则仅使用内置模板；也可用环境变量 `OPENPANEL_APPS_REGISTRY` 指定默认值
+- 同步时机：打开商店页、每 10 分钟周期同步；线上仓库不可用时自动回落
+  已同步数据 / 内置模板，面板不受影响
+
 ### 一键部署（推荐）
 
 目标机器只需 systemd 和外网。脚本会：检测发行版/架构 → 缺 Docker 自动安装 →

@@ -11,6 +11,7 @@ import {
 } from 'antd';
 import { SaveOutlined } from '@ant-design/icons';
 import { systemApi } from '../../api/system';
+import { appstoreApi } from '../../api/appstore';
 import type { SystemInfo } from '../../api/types';
 
 export default function SettingPage() {
@@ -19,6 +20,8 @@ export default function SettingPage() {
   const [timezone, setTimezone] = useState('');
   const [savingHost, setSavingHost] = useState(false);
   const [savingTz, setSavingTz] = useState(false);
+  const [registryUrl, setRegistryUrl] = useState('');
+  const [savingReg, setSavingReg] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -26,6 +29,8 @@ export default function SettingPage() {
       setInfo(data);
       setHostname(data.hostname);
       setTimezone(data.timezone);
+      const reg = await appstoreApi.getRegistry();
+      setRegistryUrl(reg.url);
     } catch {
       // 已提示
     }
@@ -34,6 +39,19 @@ export default function SettingPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const saveRegistry = async () => {
+    setSavingReg(true);
+    try {
+      await appstoreApi.setRegistry(registryUrl.trim());
+      message.success('线上仓库地址已保存，应用商店将在下次同步时生效');
+      void load();
+    } catch {
+      // 已提示
+    } finally {
+      setSavingReg(false);
+    }
+  };
 
   const saveHostname = async () => {
     const name = hostname.trim();
@@ -125,6 +143,29 @@ export default function SettingPage() {
               保存时区
             </Button>
           </Space>
+        </Card>
+        <Card title="线上应用仓库" size="small">
+          <Space wrap>
+            <Input
+              style={{ width: 420 }}
+              placeholder="https://registry.example.com"
+              value={registryUrl}
+              onChange={(e) => setRegistryUrl(e.target.value)}
+              onPressEnter={() => void saveRegistry()}
+            />
+            <Button
+              type="primary"
+              icon={<SaveOutlined />}
+              loading={savingReg}
+              onClick={() => void saveRegistry()}
+            >
+              保存
+            </Button>
+          </Space>
+          <div style={{ marginTop: 8, fontSize: 12, color: '#646a73' }}>
+            应用商店从该地址同步应用信息（打开商店及每 10 分钟自动同步）；留空则仅用内置模板。
+            默认公共仓库：<a href="https://registry.jaricloud.ccwu.cc" target="_blank" rel="noreferrer">https://registry.jaricloud.ccwu.cc</a>
+          </div>
         </Card>
       </Space>
     </div>

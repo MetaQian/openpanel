@@ -124,6 +124,10 @@ pub fn router(state: AppState) -> Router {
         .route("/apps/installed", get(appstore::installed))
         .route("/apps/install", post(appstore::install))
         .route("/apps/uninstall", post(appstore::uninstall))
+        .route(
+            "/settings/apps-registry",
+            get(appstore::get_apps_registry).post(appstore::set_apps_registry),
+        )
         .route("/toolbox/cache", get(toolbox::cache_preview))
         .route("/toolbox/cache/clean", post(toolbox::cache_clean))
         .route(

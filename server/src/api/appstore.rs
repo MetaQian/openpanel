@@ -14,8 +14,10 @@ pub async fn catalog(
     State(state): State<AppState>,
     _user: AuthUser,
 ) -> AppResult<Json<Vec<AppMeta>>> {
+    let url =
+        appstore::resolve_registry_url(&state.db, state.config.apps_registry_url.as_deref()).await;
     Ok(Json(
-        appstore::catalog(&state.db, state.config.apps_registry_url.as_deref()).await,
+        appstore::catalog(&state.db, url.as_deref()).await,
     ))
 }
 
@@ -24,12 +26,51 @@ pub async fn sync(
     State(state): State<AppState>,
     _user: AuthUser,
 ) -> AppResult<Json<usize>> {
-    let url = state
-        .config
-        .apps_registry_url
-        .clone()
-        .ok_or_else(|| AppError::BadRequest("未配置线上应用仓库".into()))?;
+    let Some(url) =
+        appstore::resolve_registry_url(&state.db, state.config.apps_registry_url.as_deref()).await
+    else {
+        return Err(AppError::BadRequest("未配置线上应用仓库".into()));
+    };
     Ok(Json(appstore::sync_catalog(&state.db, &url).await?))
+}
+
+#[derive(serde::Serialize)]
+pub struct RegistryDto {
+    pub url: String,
+}
+
+/// GET /api/v1/settings/apps-registry —— 当前生效的线上仓库地址
+pub async fn get_apps_registry(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> AppResult<Json<RegistryDto>> {
+    let url =
+        appstore::resolve_registry_url(&state.db, state.config.apps_registry_url.as_deref()).await
+            .unwrap_or_default();
+    Ok(Json(RegistryDto { url }))
+}
+
+#[derive(serde::Deserialize)]
+pub struct RegistryRequest {
+    pub url: String,
+}
+
+/// POST /api/v1/settings/apps-registry —— 设置线上仓库地址（空串=禁用远程，用内置模板）
+pub async fn set_apps_registry(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Json(req): Json<RegistryRequest>,
+) -> AppResult<Json<RegistryDto>> {
+    let url = req.url.trim();
+    if !url.is_empty() && !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(AppError::BadRequest(
+            "仓库地址需以 http:// 或 https:// 开头".into(),
+        ));
+    }
+    appstore::set_setting(&state.db, "apps_registry_url", url).await?;
+    Ok(Json(RegistryDto {
+        url: url.to_string(),
+    }))
 }
 
 #[derive(serde::Deserialize)]
@@ -85,8 +126,10 @@ pub async fn template(
     _user: AuthUser,
     Query(q): Query<TemplateQuery>,
 ) -> AppResult<Json<String>> {
+    let url =
+        appstore::resolve_registry_url(&state.db, state.config.apps_registry_url.as_deref()).await;
     let (_meta, yaml) =
-        appstore::resolve_app(&state.db, &q.key, state.config.apps_registry_url.as_deref()).await?;
+        appstore::resolve_app(&state.db, &q.key, url.as_deref()).await?;
     Ok(Json(yaml))
 }
 
@@ -104,12 +147,14 @@ pub async fn install(
     _user: AuthUser,
     Json(req): Json<AppInstallRequest>,
 ) -> AppResult<Json<String>> {
+    let url =
+        appstore::resolve_registry_url(&state.db, state.config.apps_registry_url.as_deref()).await;
     let task_id = appstore::install(
         &state.db,
         &state.config.data_dir,
         &state.tasks,
         &req,
-        state.config.apps_registry_url.as_deref(),
+        url.as_deref(),
     )
     .await?;
     Ok(Json(task_id))
