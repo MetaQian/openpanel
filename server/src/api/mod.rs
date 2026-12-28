@@ -214,10 +214,6 @@ pub fn router(state: AppState) -> Router {
 
     let mut app = Router::new().nest("/api/v1", api);
 
-    // 缓存策略：hash 资源长缓存，其余（index.html / SPA 路由 / API）不缓存，
-    // 避免发版后浏览器拿旧 index.html 引用旧 bundle
-    app = app.layer(axum::middleware::from_fn(cache_control));
-
     // 静态资源 + SPA fallback（生产模式）
     if let Some(dir) = &state.config.static_dir {
         if dir.is_dir() {
@@ -226,6 +222,11 @@ pub fn router(state: AppState) -> Router {
             app = app.fallback_service(ServeDir::new(dir.clone()).fallback(ServeFile::new(index)));
         }
     }
+
+    // 缓存策略：hash 资源长缓存，其余（index.html / SPA 路由 / API）不缓存，
+    // 避免发版后浏览器拿旧 index.html 引用旧 bundle。
+    // 必须放在 fallback_service 之后，否则不覆盖 SPA fallback
+    app = app.layer(axum::middleware::from_fn(cache_control));
 
     app
 }
