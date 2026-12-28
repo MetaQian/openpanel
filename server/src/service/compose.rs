@@ -307,6 +307,29 @@ pub async fn remove(data_dir: &Path, name: &str) -> AppResult<()> {
             .output()
             .await;
     }
+    // 兜底：down 失败或与异步 up 任务竞态时，按项目标签清理残留容器
+    if let Ok(out) = tokio::process::Command::new("docker")
+        .args([
+            "ps",
+            "-aq",
+            "--filter",
+            &format!("label=com.docker.compose.project={name}"),
+        ])
+        .output()
+        .await
+    {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let ids: Vec<&str> = stdout
+            .lines()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if !ids.is_empty() {
+            let mut args = vec!["rm", "-f"];
+            args.extend(ids);
+            let _ = tokio::process::Command::new("docker").args(&args).output().await;
+        }
+    }
     if dir.exists() {
         tokio::fs::remove_dir_all(&dir).await?;
     }
