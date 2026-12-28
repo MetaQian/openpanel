@@ -69,3 +69,14 @@ pub struct DbAccountCreateRequest {
     #[serde(default)]
     pub grant_db: Option<String>,
 }
+
+/// 修改账号：重置密码；mysql 可附带授权库全量列表（diff 增删授权）
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbAccountUpdateRequest {
+    pub password: String,
+    #[serde(default)]
+    pub host: Option<String>,
+    #[serde(default)]
+    pub grant_dbs: Option<Vec<String>>,
+}

@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use bollard::query_parameters::ListContainersOptions;
 
 use crate::dto::{
-    DbAccountCreateRequest, DbAccountDto, DbBackupDto, DbInfoDto, DbInstanceDto,
+    DbAccountCreateRequest, DbAccountDto, DbAccountUpdateRequest, DbBackupDto, DbInfoDto,
+    DbInstanceDto,
 };
 use crate::error::{AppError, AppResult};
 use crate::service::docker::DockerService;
@@ -403,6 +404,158 @@ impl DbService {
                             "ACL",
                             "SETUSER",
                             &req.name,
+                            "on",
+                            &format!(">{}", req.password),
+                            "~*",
+                            "&*",
+                            "+@all",
+                        ],
+                    ),
+                )
+                .await?;
+            }
+            _ => return Err(AppError::BadRequest("该引擎暂不支持账号管理".into())),
+        }
+        Ok(())
+    }
+
+    /// MySQL 账号当前授权的库（解析 SHOW GRANTS）
+    pub async fn account_grants(
+        &self,
+        container: &str,
+        name: &str,
+        host: Option<&str>,
+    ) -> AppResult<Vec<String>> {
+        let inst = self.find_instance(container).await?;
+        if inst.engine != "mysql" {
+            return Ok(vec![]);
+        }
+        let pass = inst.root_password.unwrap_or_default();
+        let h = host.unwrap_or("%");
+        let text = self
+            .docker_exec(
+                &inst.container_name,
+                &[
+                    "mysql",
+                    "-uroot",
+                    &format!("-p{pass}"),
+                    "-N",
+                    "-B",
+                    "-e",
+                    &format!("SHOW GRANTS FOR `{}`@`{}`", name, h),
+                ],
+            )
+            .await?;
+        let mut out = Vec::new();
+        for line in text.lines() {
+            // 形如 GRANT ALL PRIVILEGES ON `db`.* TO `u`@`h`
+            if let Some(pos) = line.find(" ON `") {
+                let rest = &line[pos + 5..];
+                if let Some(end) = rest.find('`') {
+                    let db = &rest[..end];
+                    if db != "*" && !out.iter().any(|d| d == db) {
+                        out.push(db.to_string());
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// 修改账号：重置密码；mysql 可选同步授权库（diff GRANT/REVOKE）
+    pub async fn update_account(
+        &self,
+        container: &str,
+        name: &str,
+        req: &DbAccountUpdateRequest,
+    ) -> AppResult<()> {
+        Self::validate_ident(name, "账号名")?;
+        Self::validate_password(&req.password)?;
+        let inst = self.find_instance(container).await?;
+        let pass = inst.root_password.unwrap_or_default();
+        match inst.engine.as_str() {
+            "mysql" => {
+                let h = req.host.clone().unwrap_or_else(|| "%".to_string());
+                Self::validate_host(&h)?;
+                self.docker_exec(
+                    &inst.container_name,
+                    &[
+                        "mysql",
+                        "-uroot",
+                        &format!("-p{pass}"),
+                        "-e",
+                        &format!(
+                            "ALTER USER `{}`@`{}` IDENTIFIED BY '{}'",
+                            name, h, req.password
+                        ),
+                    ],
+                )
+                .await?;
+                if let Some(want) = &req.grant_dbs {
+                    for db in want {
+                        Self::validate_ident(db, "数据库名")?;
+                    }
+                    let current = self.account_grants(container, name, Some(&h)).await?;
+                    for db in want {
+                        if !current.iter().any(|d| d == db) {
+                            self.docker_exec(
+                                &inst.container_name,
+                                &[
+                                    "mysql",
+                                    "-uroot",
+                                    &format!("-p{pass}"),
+                                    "-e",
+                                    &format!(
+                                        "GRANT ALL PRIVILEGES ON `{}`.* TO `{}`@`{}`",
+                                        db, name, h
+                                    ),
+                                ],
+                            )
+                            .await?;
+                        }
+                    }
+                    for db in current {
+                        if !want.iter().any(|d| *d == db) {
+                            self.docker_exec(
+                                &inst.container_name,
+                                &[
+                                    "mysql",
+                                    "-uroot",
+                                    &format!("-p{pass}"),
+                                    "-e",
+                                    &format!(
+                                        "REVOKE ALL PRIVILEGES ON `{}`.* TO `{}`@`{}`",
+                                        db, name, h
+                                    ),
+                                ],
+                            )
+                            .await?;
+                        }
+                    }
+                }
+            }
+            "postgres" => {
+                self.docker_exec(
+                    &inst.container_name,
+                    &[
+                        "psql",
+                        "-U",
+                        "postgres",
+                        "-Atc",
+                        &format!("ALTER ROLE \"{}\" WITH PASSWORD '{}'", name, req.password),
+                    ],
+                )
+                .await?;
+            }
+            "redis" => {
+                self.docker_exec(
+                    &inst.container_name,
+                    &redis_cli_args(
+                        &pass,
+                        &[
+                            "ACL",
+                            "SETUSER",
+                            name,
                             "on",
                             &format!(">{}", req.password),
                             "~*",

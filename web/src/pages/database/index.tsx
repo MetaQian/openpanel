@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
   Card,
+  Checkbox,
   Drawer,
   Empty,
   Input,
+  Modal,
   Popconfirm,
   Select,
   Space,
@@ -73,6 +75,10 @@ function ManageDrawer({
   const [dbCollation, setDbCollation] = useState('utf8mb4_unicode_ci');
   const [busy, setBusy] = useState(false);
   const [showPwd, setShowPwd] = useState(false);
+  const [editAcct, setEditAcct] = useState<DbAccount | null>(null);
+  const [editPwd, setEditPwd] = useState('');
+  const [editGrants, setEditGrants] = useState<string[]>([]);
+  const [editSaving, setEditSaving] = useState(false);
 
   const hasAccounts =
     instance.engine === 'mysql' ||
@@ -182,6 +188,43 @@ function ManageDrawer({
       // 已提示
     } finally {
       setBusy(false);
+    }
+  };
+
+  const openEdit = async (acct: DbAccount) => {
+    setEditAcct(acct);
+    setEditPwd('');
+    if (instance.engine === 'mysql') {
+      try {
+        setEditGrants(await dbApi.grants(instance.containerId, acct.name, acct.host));
+      } catch {
+        setEditGrants([]);
+      }
+    } else {
+      setEditGrants([]);
+    }
+  };
+
+  const saveEdit = async () => {
+    if (!editAcct) return;
+    if (!editPwd) {
+      message.warning('请输入新密码');
+      return;
+    }
+    setEditSaving(true);
+    try {
+      await dbApi.updateAccount(instance.containerId, editAcct.name, {
+        password: editPwd,
+        host: editAcct.host ?? undefined,
+        grantDbs: instance.engine === 'mysql' ? editGrants : undefined,
+      });
+      message.success('账号已更新');
+      setEditAcct(null);
+      void load();
+    } catch {
+      // 已提示
+    } finally {
+      setEditSaving(false);
     }
   };
 
@@ -391,17 +434,22 @@ function ManageDrawer({
               {
                 title: '',
                 key: 'op',
-                width: 90,
+                width: 140,
                 render: (_, row) => (
-                  <Popconfirm
-                    title={`删除账号 ${row.name}？`}
-                    description="此操作不可恢复"
-                    onConfirm={() => void dropAccount(row.name, row.host)}
-                  >
-                    <Button danger size="small" loading={busy}>
-                      删除
+                  <Space size={4}>
+                    <Button size="small" onClick={() => void openEdit(row)}>
+                      修改
                     </Button>
-                  </Popconfirm>
+                    <Popconfirm
+                      title={`删除账号 ${row.name}？`}
+                      description="此操作不可恢复"
+                      onConfirm={() => void dropAccount(row.name, row.host)}
+                    >
+                      <Button danger size="small" loading={busy}>
+                        删除
+                      </Button>
+                    </Popconfirm>
+                  </Space>
                 ),
               },
             ]}
@@ -446,6 +494,40 @@ function ManageDrawer({
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无备份" /> }}
         />
       </Card>
+
+      <Modal
+        title={`修改账号 ${editAcct?.name ?? ''}`}
+        open={!!editAcct}
+        onCancel={() => setEditAcct(null)}
+        onOk={() => void saveEdit()}
+        confirmLoading={editSaving}
+        destroyOnHidden
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <div>
+            <Typography.Text type="secondary">新密码</Typography.Text>
+            <Input.Password
+              style={{ marginTop: 4 }}
+              value={editPwd}
+              onChange={(e) => setEditPwd(e.target.value)}
+              placeholder="必填"
+            />
+          </div>
+          {instance.engine === 'mysql' && (
+            <div>
+              <Typography.Text type="secondary">授权库（勾选即授予全部权限）</Typography.Text>
+              <Checkbox.Group
+                style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}
+                value={editGrants}
+                onChange={(v) => setEditGrants(v as string[])}
+                options={dbs
+                  .filter((d) => !d.system)
+                  .map((d) => ({ value: d.name, label: d.name }))}
+              />
+            </div>
+          )}
+        </Space>
+      </Modal>
     </Drawer>
   );
 }

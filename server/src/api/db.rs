@@ -4,7 +4,8 @@ use axum::response::IntoResponse;
 use tokio_util::io::ReaderStream;
 
 use crate::dto::{
-    DbAccountCreateRequest, DbAccountDto, DbBackupDto, DbCreateRequest, DbInfoDto, DbInstanceDto,
+    DbAccountCreateRequest, DbAccountDto, DbAccountUpdateRequest, DbBackupDto, DbCreateRequest,
+    DbInfoDto, DbInstanceDto,
 };
 use crate::error::{AppError, AppResult};
 use crate::middleware::auth::AuthUser;
@@ -97,6 +98,32 @@ pub async fn drop_account(
         .dbs
         .drop_account(&id, &name, q.get("host").map(|s| s.as_str()))
         .await?;
+    Ok(Json(()))
+}
+
+/// GET /api/v1/databases/{id}/accounts/{name}/grants?host= —— MySQL 账号授权库
+pub async fn account_grants(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path((id, name)): Path<(String, String)>,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> AppResult<Json<Vec<String>>> {
+    Ok(Json(
+        state
+            .dbs
+            .account_grants(&id, &name, q.get("host").map(|s| s.as_str()))
+            .await?,
+    ))
+}
+
+/// PUT /api/v1/databases/{id}/accounts/{name} —— 修改账号（密码/授权）
+pub async fn update_account(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path((id, name)): Path<(String, String)>,
+    Json(req): Json<DbAccountUpdateRequest>,
+) -> AppResult<Json<()>> {
+    state.dbs.update_account(&id, &name, &req).await?;
     Ok(Json(()))
 }
 

@@ -19,6 +19,15 @@ export const dbApi = {
     api.del<void>(
       `/databases/${id}/accounts/${encodeURIComponent(name)}${host ? `?host=${encodeURIComponent(host)}` : ''}`,
     ),
+  grants: (id: string, name: string, host?: string | null) =>
+    api.get<string[]>(
+      `/databases/${id}/accounts/${encodeURIComponent(name)}/grants${host ? `?host=${encodeURIComponent(host)}` : ''}`,
+    ),
+  updateAccount: (
+    id: string,
+    name: string,
+    body: { password: string; host?: string; grantDbs?: string[] },
+  ) => api.put<void>(`/databases/${id}/accounts/${encodeURIComponent(name)}`, body),
 
   /** 带认证头下载备份文件 */
   download: async (id: string, name: string) => {
