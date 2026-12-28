@@ -81,6 +81,10 @@ export default function App() {
         <Route path="container/networks" element={<NetworksPage />} />
         <Route path="container/config" element={<ContainerConfigPage />} />
         <Route path="database" element={<DatabasePage />} />
+        <Route path="database/mysql" element={<DatabasePage engine="mysql" />} />
+        <Route path="database/postgresql" element={<DatabasePage engine="postgres" />} />
+        <Route path="database/redis" element={<DatabasePage engine="redis" />} />
+        <Route path="database/mongodb" element={<DatabasePage engine="mongodb" />} />
         <Route path="container/volumes" element={<VolumesPage />} />
         <Route path="container/compose" element={<ComposePage />} />
         <Route path="container/terminal" element={<TerminalPage />} />

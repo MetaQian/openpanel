@@ -7,8 +7,4 @@ export interface PageMeta {
 export const pageMeta: Record<string, PageMeta> = {
   '/website/ssl': { title: 'SSL 证书', desc: '申请、上传与续签 SSL 证书' },
   '/website/runtime': { title: '运行环境', desc: '管理 PHP、Node.js、Go、Python、Java 等运行环境' },
-  '/database/mysql': { title: 'MySQL 管理', desc: '数据库、账号、备份与性能管理' },
-  '/database/postgresql': { title: 'PostgreSQL 管理', desc: '数据库、账号、备份与性能管理' },
-  '/database/redis': { title: 'Redis 管理', desc: '实例状态、参数与持久化管理' },
-  '/database/mongodb': { title: 'MongoDB 管理', desc: '数据库、账号与备份管理' },
 };

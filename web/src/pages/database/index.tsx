@@ -251,7 +251,7 @@ function ManageDrawer({
   );
 }
 
-export default function DatabasePage() {
+export default function DatabasePage({ engine }: { engine?: string }) {
   const [instances, setInstances] = useState<DbInstance[]>([]);
   const [loading, setLoading] = useState(false);
   const [manage, setManage] = useState<DbInstance | null>(null);
@@ -273,11 +273,14 @@ export default function DatabasePage() {
     return () => clearInterval(t);
   }, [load]);
 
+  const shown = engine ? instances.filter((i) => i.engine === engine) : instances;
+  const title = engine ? `${ENGINE_LABEL[engine] ?? engine} 管理` : '数据库';
+
   return (
     <div>
       <div className="page-header">
         <Typography.Title level={4} style={{ margin: 0 }}>
-          数据库
+          {title}
         </Typography.Title>
         <Space>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -289,9 +292,9 @@ export default function DatabasePage() {
         </Space>
       </div>
 
-      {instances.length === 0 && !loading ? (
+      {shown.length === 0 && !loading ? (
         <Card>
-          <Empty description="暂无运行中的数据库实例">
+          <Empty description={engine ? `暂无运行中的 ${ENGINE_LABEL[engine] ?? engine} 实例` : '暂无运行中的数据库实例'}>
             <Typography.Text type="secondary">
               可在「应用商店」安装 MySQL / PostgreSQL / Redis 等应用后回到本页管理
             </Typography.Text>
@@ -302,12 +305,13 @@ export default function DatabasePage() {
           <Table
             rowKey="containerId"
             loading={loading}
-            dataSource={instances}
+            dataSource={shown}
             pagination={false}
             columns={[
               {
                 title: '引擎',
                 dataIndex: 'engine',
+                hidden: !!engine,
                 render: (v: string) => <Tag color={ENGINE_COLOR[v] ?? 'default'}>{ENGINE_LABEL[v] ?? v}</Tag>,
               },
               { title: '容器', dataIndex: 'containerName' },
