@@ -524,7 +524,7 @@ impl DbService {
                                     &format!("-p{pass}"),
                                     "-e",
                                     &format!(
-                                        "REVOKE ALL PRIVILEGES ON `{}`.* TO `{}`@`{}`",
+                                        "REVOKE ALL PRIVILEGES ON `{}`.* FROM `{}`@`{}`",
                                         db, name, h
                                     ),
                                 ],
