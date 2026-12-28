@@ -192,11 +192,147 @@ pub async fn read_file(data_dir: &Path, name: &str) -> AppResult<String> {
 }
 
 /// up / down / restart：后台任务执行，输出写入任务日志
+/// 应用共享网络（所有编排加入同一个外部网络，避免每个应用各自建网络）
+pub const SHARED_NETWORK: &str = "openpanel-network";
+
+async fn docker_stdout(args: &[&str]) -> String {
+    tokio::process::Command::new("docker")
+        .args(args)
+        .output()
+        .await
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+/// 共享网络不存在时创建（幂等）
+async fn ensure_shared_network() {
+    let ok = tokio::process::Command::new("docker")
+        .args(["network", "inspect", SHARED_NETWORK])
+        .output()
+        .await
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !ok {
+        let _ = tokio::process::Command::new("docker")
+            .args(["network", "create", SHARED_NETWORK])
+            .output()
+            .await;
+    }
+}
+
+/// 启动后按参数给项目容器施加 CPU / 内存限制（docker update 持久化到容器）
+async fn apply_project_limits(name: &str, cpu_limit: u32, mem_limit_mb: u64) -> Vec<String> {
+    let mut logs = Vec::new();
+    if cpu_limit == 0 && mem_limit_mb == 0 {
+        return logs;
+    }
+    let ids = docker_stdout(&[
+        "ps",
+        "-aq",
+        "--filter",
+        &format!("label=com.docker.compose.project={name}"),
+    ])
+    .await;
+    for id in ids.lines() {
+        let id = id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        let mut args: Vec<String> = vec!["update".into()];
+        if cpu_limit > 0 {
+            args.push("--cpus".into());
+            args.push(cpu_limit.to_string());
+        }
+        if mem_limit_mb > 0 {
+            args.push("--memory".into());
+            args.push(format!("{mem_limit_mb}m"));
+        }
+        args.push(id.to_string());
+        logs.push(format!("$ docker {}", args.join(" ")));
+        let _ = tokio::process::Command::new("docker")
+            .args(args.iter().map(|s| s.as_str()))
+            .output()
+            .await;
+    }
+    logs
+}
+
+/// 解析 .env 文本为键值对
+fn parse_env(content: &str) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            let v = v.trim().trim_matches('"').trim_matches('\'').to_string();
+            map.insert(k.trim().to_string(), v);
+        }
+    }
+    map
+}
+
+/// 从 compose 文本中提取镜像列表（用 .env 替换 ${VAR} 占位符）
+fn compose_images(content: &str, env: &std::collections::HashMap<String, String>) -> Vec<String> {
+    let mut images = Vec::new();
+    for line in content.lines() {
+        if let Some(img) = line.trim().strip_prefix("image:") {
+            let mut img = img.trim().to_string();
+            for (k, v) in env {
+                img = img.replace(&format!("${{{k}}}"), v);
+            }
+            if !img.is_empty() && !images.contains(&img) {
+                images.push(img);
+            }
+        }
+    }
+    images
+}
+
+/// 启动动作的附加选项
+#[derive(Default)]
+pub struct ActionOpts {
+    /// 启动前先 docker compose pull 拉取镜像
+    pub pull: bool,
+    /// CPU 限制（核心数，0 不限制）
+    pub cpu_limit: u32,
+    /// 内存限制（MB，0 不限制）
+    pub mem_limit_mb: u64,
+}
+
+/// 执行 docker 命令并把输出写入任务日志；返回是否成功
+async fn run_logged(store: &TaskStore, id: &str, args: Vec<String>) -> bool {
+    store.push(id, format!("$ docker {}", args.join(" ")));
+    match tokio::process::Command::new("docker")
+        .args(args.iter().map(|s| s.as_str()))
+        .output()
+        .await
+    {
+        Ok(out) => {
+            let bytes = if out.stderr.is_empty() {
+                &out.stdout
+            } else {
+                &out.stderr
+            };
+            for line in String::from_utf8_lossy(bytes).lines().take(200) {
+                store.push(id, line.to_string());
+            }
+            out.status.success()
+        }
+        Err(e) => {
+            store.push(id, format!("执行失败: {e}"));
+            false
+        }
+    }
+}
+
 pub fn action(
     data_dir: &Path,
     tasks: &Arc<TaskStore>,
     name: &str,
     action: &str,
+    opts: ActionOpts,
 ) -> AppResult<String> {
     let dir = project_dir(data_dir, name)?;
     let file = compose_file(&dir);
@@ -234,22 +370,41 @@ pub fn action(
     let task_id = tasks.create(&format!("compose-{sub}"));
     let store = tasks.clone();
     let id = task_id.clone();
+    let name_owned = name.to_string();
+    let file_path = file.clone();
+    let is_up = sub == "up";
     tokio::spawn(async move {
-        store.push(&id, format!("$ docker {}", args.join(" ")));
-        match tokio::process::Command::new("docker").args(&args).output().await {
-            Ok(out) => {
-                let bytes = if out.stderr.is_empty() { &out.stdout } else { &out.stderr };
-                let text = String::from_utf8_lossy(bytes);
-                for line in text.lines().take(200) {
-                    store.push(&id, line.to_string());
+        if is_up {
+            ensure_shared_network().await;
+            if opts.pull {
+                let content =
+                    tokio::fs::read_to_string(&file_path).await.unwrap_or_default();
+                let env = parse_env(
+                    &tokio::fs::read_to_string(file_path.parent().unwrap().join(".env"))
+                        .await
+                        .unwrap_or_default(),
+                );
+                for img in compose_images(&content, &env) {
+                    if !run_logged(&store, &id, vec!["pull".into(), img]).await {
+                        store.set_status(&id, "failed");
+                        return;
+                    }
                 }
-                store.set_status(&id, if out.status.success() { "success" } else { "failed" });
-            }
-            Err(e) => {
-                store.push(&id, format!("执行失败: {e}"));
-                store.set_status(&id, "failed");
             }
         }
+        let mut run_args = args.clone();
+        let ok = run_logged(&store, &id, run_args).await;
+        if !ok {
+            store.set_status(&id, "failed");
+            return;
+        }
+        if is_up && (opts.cpu_limit > 0 || opts.mem_limit_mb > 0) {
+            for line in apply_project_limits(&name_owned, opts.cpu_limit, opts.mem_limit_mb).await
+            {
+                store.push(&id, line);
+            }
+        }
+        store.set_status(&id, "success");
     });
     Ok(task_id)
 }

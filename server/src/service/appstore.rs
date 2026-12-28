@@ -548,12 +548,20 @@ pub async fn install(
                 "EXTERNAL_ACCESS".to_string(),
                 req.external_access.to_string(),
             );
+            stored.insert("CPU_LIMIT".to_string(), req.cpu_limit.to_string());
+            stored.insert("MEM_LIMIT_MB".to_string(), req.mem_limit_mb.to_string());
+            stored.insert("PULL_IMAGE".to_string(), req.pull_image.to_string());
             serde_json::to_string(&stored).unwrap_or_default()
         })
         .execute(pool)
         .await?;
 
-    let task_id = compose::action(data_dir, tasks, name, "up")?;
+    let opts = compose::ActionOpts {
+        pull: req.pull_image,
+        cpu_limit: req.cpu_limit,
+        mem_limit_mb: req.mem_limit_mb,
+    };
+    let task_id = compose::action(data_dir, tasks, name, "up", opts)?;
     tracing::info!("安装应用: {} ({})", meta.name, name);
     Ok(task_id)
 }

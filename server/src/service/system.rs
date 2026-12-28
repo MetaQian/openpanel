@@ -145,6 +145,8 @@ pub async fn network_info() -> AppResult<NetworkInfoDto> {
             }
         }
     }
+    // 固定按接口名排序，避免 ip 命令返回顺序变化导致列表跳动
+    interfaces.sort_by(|a, b| a.name.cmp(&b.name));
 
     // 默认网关：default via <ip> dev <dev>
     let gateway = route_text
@@ -179,13 +181,14 @@ pub async fn disk_list() -> AppResult<Vec<DiskEntry>> {
         if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&text) {
             let mut entries = Vec::new();
             collect_lsblk(&parsed["blockdevices"], &mut entries);
+            entries.sort_by(|a, b| a.name.cmp(&b.name));
             return Ok(entries);
         }
     }
     // 回退：sysinfo 物理磁盘视图
     let disks = sysinfo::Disks::new_with_refreshed_list()
         .map_err(|e| AppError::Internal(anyhow::anyhow!("磁盘信息获取失败: {e}")))?;
-    Ok(disks
+    let mut entries: Vec<DiskEntry> = disks
         .iter()
         .map(|d| DiskEntry {
             name: d.name().to_string_lossy().into_owned(),
@@ -194,7 +197,9 @@ pub async fn disk_list() -> AppResult<Vec<DiskEntry>> {
             fstype: d.file_system().to_string_lossy().into_owned(),
             mountpoint: d.mount_point().to_string_lossy().into_owned(),
         })
-        .collect())
+        .collect();
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(entries)
 }
 
 fn collect_lsblk(list: &serde_json::Value, entries: &mut Vec<DiskEntry>) {

@@ -221,7 +221,7 @@ impl DockerService {
             }))
             .await
             .map_err(|_| Self::unavailable())?;
-        Ok(list
+        let mut items: Vec<ImageDto> = list
             .into_iter()
             .map(|img| ImageDto {
                 id: img.id.trim_start_matches("sha256:").chars().take(12).collect(),
@@ -229,7 +229,10 @@ impl DockerService {
                 size: img.size,
                 created: unix_to_rfc3339(img.created),
             })
-            .collect())
+            .collect();
+        // 固定按创建时间倒序，避免 docker API 返回顺序变化导致列表跳动
+        items.sort_by(|a, b| b.created.cmp(&a.created));
+        Ok(items)
     }
 
     /// 拉取镜像：后台任务执行，返回任务 id 供轮询进度

@@ -60,6 +60,19 @@ pub struct AppInstallRequest {
     /// 安装时自定义 compose（覆盖模板；占位符仍须在参数中有值）
     #[serde(default)]
     pub compose_override: Option<String>,
+    /// CPU 限制（核心数，0 表示不限制）
+    #[serde(default)]
+    pub cpu_limit: u32,
+    /// 内存限制（MB，0 表示不限制）
+    #[serde(default)]
+    pub mem_limit_mb: u64,
+    /// 启动前拉取镜像
+    #[serde(default = "default_true")]
+    pub pull_image: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Deserialize)]

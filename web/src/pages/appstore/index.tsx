@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
   Card,
+  Checkbox,
   Col,
   Drawer,
   Empty,
   Input,
+  InputNumber,
   Popconfirm,
   Row,
   Select,
@@ -21,6 +23,7 @@ import type { TableProps } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { appstoreApi } from '../../api/appstore';
+import { dashboardApi } from '../../api/dashboard';
 import type { AppInstall, AppMeta } from '../../api/types';
 
 function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
@@ -34,6 +37,21 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
   const [editCompose, setEditCompose] = useState(false);
   const [composeText, setComposeText] = useState('');
   const [hostPortWarn, setHostPortWarn] = useState<string | null>(null);
+  const [cpuLimit, setCpuLimit] = useState(0);
+  const [memLimitMb, setMemLimitMb] = useState(0);
+  const [pullImage, setPullImage] = useState(true);
+  const [hostCores, setHostCores] = useState(0);
+  const [hostMemMb, setHostMemMb] = useState(0);
+
+  useEffect(() => {
+    dashboardApi
+      .overview()
+      .then((o) => {
+        setHostCores(o.cpu.cores);
+        setHostMemMb(Math.floor(o.memory.total / 1024 / 1024));
+      })
+      .catch(() => undefined);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -59,6 +77,9 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
     setEditCompose(false);
     setComposeText('');
     setHostPortWarn(null);
+    setCpuLimit(0);
+    setMemLimitMb(0);
+    setPullImage(true);
     const initial: Record<string, string> = {};
     app.params.forEach((p) => {
       initial[p.key] = p.default ?? '';
@@ -110,6 +131,9 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
         params,
         externalAccess,
         composeOverride: editCompose ? composeText : undefined,
+        cpuLimit,
+        memLimitMb,
+        pullImage,
       });
       message.success('安装任务已提交，可在「容器 → 编排」查看进度');
       setInstallTarget(null);
@@ -235,6 +259,53 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
               style={{ fontSize: 12, display: 'block', marginTop: 2 }}
             >
               允许外部访问将绑定 0.0.0.0 并放行防火墙端口；关闭时仅绑定 127.0.0.1。
+            </Typography.Text>
+          </div>
+          <div>
+            <Typography.Text type="secondary">CPU 限制（核心数）</Typography.Text>
+            <InputNumber
+              min={0}
+              max={hostCores || undefined}
+              value={cpuLimit}
+              onChange={(v) => setCpuLimit(v ?? 0)}
+              style={{ width: 160, marginTop: 4 }}
+            />
+            <Typography.Text
+              type="secondary"
+              style={{ fontSize: 12, display: 'block', marginTop: 2 }}
+            >
+              限制为 0 则关闭限制，最大可用 {hostCores} 核
+            </Typography.Text>
+          </div>
+          <div>
+            <Typography.Text type="secondary">内存限制（MB）</Typography.Text>
+            <InputNumber
+              min={0}
+              max={hostMemMb || undefined}
+              value={memLimitMb}
+              onChange={(v) => setMemLimitMb(v ?? 0)}
+              style={{ width: 160, marginTop: 4 }}
+            />
+            <Typography.Text
+              type="secondary"
+              style={{ fontSize: 12, display: 'block', marginTop: 2 }}
+            >
+              限制为 0 则关闭限制，最大可用 {hostMemMb} MB
+            </Typography.Text>
+          </div>
+          <div>
+            <Space>
+              <Checkbox
+                checked={pullImage}
+                onChange={(e) => setPullImage(e.target.checked)}
+              />
+              <Typography.Text>拉取镜像</Typography.Text>
+            </Space>
+            <Typography.Text
+              type="secondary"
+              style={{ fontSize: 12, display: 'block', marginTop: 2 }}
+            >
+              在应用启动之前执行 docker pull 来拉取镜像
             </Typography.Text>
           </div>
           <div>

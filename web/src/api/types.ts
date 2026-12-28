@@ -242,6 +242,9 @@ export interface AppInstallBody {
   params: Record<string, string>;
   externalAccess: boolean;
   composeOverride?: string;
+  cpuLimit: number;
+  memLimitMb: number;
+  pullImage: boolean;
 }
 
 export interface PortCheckResult {
