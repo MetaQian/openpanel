@@ -69,11 +69,18 @@ pub async fn set_apps_registry(
     _user: AuthUser,
     Json(req): Json<RegistryRequest>,
 ) -> AppResult<Json<RegistryDto>> {
-    let url = req.url.trim();
+    let url = req.url.trim().trim_end_matches('/');
     if !url.is_empty() && !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err(AppError::BadRequest(
             "仓库地址需以 http:// 或 https:// 开头".into(),
         ));
+    }
+    if !url.is_empty() {
+        // https:// 后面必须有主机名
+        let after_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or("");
+        if after_scheme.is_empty() || after_scheme.starts_with('/') {
+            return Err(AppError::BadRequest("仓库地址缺少主机名".into()));
+        }
     }
     appstore::set_setting(&state.db, "apps_registry_url", url).await?;
     // 保存后立即同步一次，不等周期任务
