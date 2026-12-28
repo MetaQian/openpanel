@@ -6,6 +6,7 @@ use sqlx::SqlitePool;
 
 use crate::dto::ComposeProject;
 use crate::error::{AppError, AppResult};
+use crate::service::process;
 use crate::service::system::run;
 use crate::service::tasks::TaskStore;
 
@@ -109,6 +110,109 @@ pub async fn list(data_dir: &Path, pool: &SqlitePool) -> AppResult<Vec<ComposePr
 }
 
 /// 保存 YAML 并校验（docker compose config -q），失败回滚
+/// 本项目容器 pid（端口校验时排除自身占用）
+async fn project_pids(name: &str) -> Vec<u32> {
+    let ids = docker_stdout(&[
+        "ps",
+        "-aq",
+        "--filter",
+        &format!("label=com.docker.compose.project={name}"),
+    ])
+    .await;
+    let mut pids = Vec::new();
+    for id in ids.lines() {
+        let pid = docker_stdout(&["inspect", "--format", "{{.State.Pid}}", id.trim()])
+            .await
+            .trim()
+            .parse::<u32>()
+            .unwrap_or(0);
+        if pid != 0 {
+            pids.push(pid);
+        }
+    }
+    pids
+}
+
+/// 解析 compose 实际绑定的主机端口（docker compose config --format json）
+async fn resolved_host_ports(dir: &Path, file: &Path) -> Vec<(String, u16)> {
+    let Ok(out) = tokio::process::Command::new("docker")
+        .args([
+            "compose",
+            "--project-directory",
+            &dir.to_string_lossy(),
+            "-f",
+            &file.to_string_lossy(),
+            "config",
+            "--format",
+            "json",
+        ])
+        .output()
+        .await
+    else {
+        return vec![];
+    };
+    if !out.status.success() {
+        return vec![];
+    }
+    let Ok(d) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else {
+        return vec![];
+    };
+    let mut ports = Vec::new();
+    let Some(services) = d.get("services").and_then(|v| v.as_object()) else {
+        return ports;
+    };
+    for svc in services.values() {
+        let Some(list) = svc.get("ports").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for p in list {
+            let host_ip = p
+                .get("host_ip")
+                .and_then(|v| v.as_str())
+                .unwrap_or("0.0.0.0")
+                .to_string();
+            let port = p
+                .get("published")
+                .and_then(|v| {
+                    v.as_str()
+                        .and_then(|s| s.parse::<u16>().ok())
+                        .or_else(|| v.as_u64().map(|n| n as u16))
+                });
+            if let Some(port) = port {
+                ports.push((host_ip, port));
+            }
+        }
+    }
+    ports
+}
+
+/// 编排端口校验：80/443 网站保留 + 与已占用端口冲突（排除本项目自身容器）
+async fn validate_project_ports(name: &str, dir: &Path, file: &Path) -> AppResult<()> {
+    let own_pids = project_pids(name).await;
+    for (host_ip, port) in resolved_host_ports(dir, file).await {
+        if port == 80 || port == 443 {
+            return Err(AppError::BadRequest(format!(
+                "端口 {port} 为网站功能保留端口，编排不可占用"
+            )));
+        }
+        let bind = if host_ip == "127.0.0.1" {
+            "127.0.0.1"
+        } else {
+            "0.0.0.0"
+        };
+        if let Some(holder) = process::port_conflict(port, bind) {
+            if holder.pid.map(|p| own_pids.contains(&p)).unwrap_or(false) {
+                continue; // 自身容器占用，编辑非端口字段时不误报
+            }
+            let who = holder.process.unwrap_or("其他进程".into());
+            return Err(AppError::BadRequest(format!(
+                "端口 {port}（绑定 {host_ip}）已被 {who} 占用，请修改编排端口"
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub async fn save_file(data_dir: &Path, name: &str, content: &str) -> AppResult<()> {
     let dir = project_dir(data_dir, name)?;
     if content.trim().is_empty() {
@@ -148,6 +252,18 @@ pub async fn save_file(data_dir: &Path, name: &str, content: &str) -> AppResult<
         } else {
             err
         }));
+    }
+    // 端口校验：保留端口 / 占用冲突，失败回滚
+    if let Err(e) = validate_project_ports(name, &dir, &file).await {
+        match backup {
+            Some(prev) => {
+                let _ = tokio::fs::write(&file, prev).await;
+            }
+            None => {
+                let _ = tokio::fs::remove_file(&file).await;
+            }
+        }
+        return Err(e);
     }
     Ok(())
 }
