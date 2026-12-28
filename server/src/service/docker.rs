@@ -180,7 +180,7 @@ impl DockerService {
         };
         let blkio_sum = |s: &bollard::models::ContainerStatsResponse| -> (u64, u64) {
             let (mut r, mut w) = (0u64, 0u64);
-            if let Some(entries) = &s
+            if let Some(entries) = s
                 .blkio_stats
                 .as_ref()
                 .and_then(|b| b.io_service_bytes_recursive.as_ref())
