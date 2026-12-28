@@ -35,6 +35,8 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      // 每次打开商店先与线上仓库同步一次（失败不阻塞，读本地缓存）
+      await appstoreApi.sync().catch(() => undefined);
       setApps(await appstoreApi.catalog());
     } catch {
       // 已提示

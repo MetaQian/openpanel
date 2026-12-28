@@ -36,6 +36,12 @@ async fn main() -> anyhow::Result<()> {
     // 计划任务调度循环
     service::cron::spawn(state.db.clone());
 
+    // 线上软件仓库周期同步（每 10 分钟；未配置则不启动）
+    service::appstore::spawn_sync(
+        state.db.clone(),
+        state.config.apps_registry_url.clone(),
+    );
+
     let addr = format!("{}:{}", state.config.host, state.config.port);
     let app = api::router(state).layer(CorsLayer::permissive());
 

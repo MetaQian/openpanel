@@ -2,7 +2,7 @@ use axum::extract::State;
 use axum::Json;
 
 use crate::dto::{AppInstall, AppInstallRequest, AppMeta, AppUninstallRequest};
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::middleware::auth::AuthUser;
 use crate::service::appstore;
 use crate::state::AppState;
@@ -13,8 +13,21 @@ pub async fn catalog(
     _user: AuthUser,
 ) -> AppResult<Json<Vec<AppMeta>>> {
     Ok(Json(
-        appstore::catalog(state.config.apps_registry_url.as_deref()).await,
+        appstore::catalog(&state.db, state.config.apps_registry_url.as_deref()).await,
     ))
+}
+
+/// POST /api/v1/apps/sync —— 打开商店时触发一次同步（另有后台 10 分钟周期同步）
+pub async fn sync(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> AppResult<Json<usize>> {
+    let url = state
+        .config
+        .apps_registry_url
+        .clone()
+        .ok_or_else(|| AppError::BadRequest("未配置线上应用仓库".into()))?;
+    Ok(Json(appstore::sync_catalog(&state.db, &url).await?))
 }
 
 /// GET /api/v1/apps/installed

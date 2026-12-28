@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::SqlitePool;
@@ -197,7 +197,7 @@ fn all_apps() -> Vec<(AppMeta, &'static str)> {
 }
 
 // ---------------------------------------------------------------------------
-// 线上仓库（Cloudflare Worker）：远程目录 + 缓存
+// 线上仓库（Cloudflare Worker）：同步到本地 SQLite 持久化，商店读本地
 // ---------------------------------------------------------------------------
 
 /// 远程应用（字段与 app.json 对齐）
@@ -210,6 +210,9 @@ struct RemoteApp {
     #[serde(default)]
     params: Vec<AppParam>,
     compose: String,
+    /// 线上仓库的多版本列表（Docker Hub tag 合并后的结果）
+    #[serde(default)]
+    versions: Option<Vec<String>>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -218,25 +221,8 @@ struct RemoteCatalog {
     apps: Vec<RemoteApp>,
 }
 
-struct RemoteCache {
-    fetched_at: std::time::Instant,
-    apps: Vec<RemoteApp>,
-}
-
-static REMOTE: OnceLock<Mutex<Option<RemoteCache>>> = OnceLock::new();
-const CACHE_TTL: Duration = Duration::from_secs(300);
-
-fn cache_slot() -> &'static Mutex<Option<RemoteCache>> {
-    REMOTE.get_or_init(Default::default)
-}
-
-/// 拉取远程目录（5 分钟缓存）；任何失败返回 None 由调用方回落内置模板
-pub async fn remote_apps(url: &str) -> Option<Vec<RemoteApp>> {
-    if let Some(cache) = cache_slot().lock().unwrap().as_ref() {
-        if cache.fetched_at.elapsed() < CACHE_TTL {
-            return Some(cache.apps.clone());
-        }
-    }
+/// 拉取远程目录（无缓存：同步写库、读取走库）
+async fn fetch_remote(url: &str) -> Option<Vec<RemoteApp>> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .build()
@@ -253,45 +239,133 @@ pub async fn remote_apps(url: &str) -> Option<Vec<RemoteApp>> {
     if catalog.apps.is_empty() {
         return None;
     }
-    *cache_slot().lock().unwrap() = Some(RemoteCache {
-        fetched_at: std::time::Instant::now(),
-        apps: catalog.apps.clone(),
-    });
     Some(catalog.apps)
 }
 
-fn remote_to_meta(app: &RemoteApp) -> AppMeta {
+/// 同步远程目录到本地库（事务内全量替换）
+pub async fn sync_catalog(pool: &SqlitePool, url: &str) -> AppResult<usize> {
+    let apps = fetch_remote(url).await.ok_or_else(|| {
+        AppError::Internal(anyhow::anyhow!("无法获取线上应用仓库: {url}"))
+    })?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM apps_remote")
+        .execute(&mut *tx)
+        .await?;
+    for app in &apps {
+        let versions = app.versions.clone().unwrap_or_default();
+        sqlx::query(
+            "INSERT INTO apps_remote (key, name, description, category, params, versions, compose)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&app.key)
+        .bind(&app.name)
+        .bind(&app.description)
+        .bind(&app.category)
+        .bind(serde_json::to_string(&app.params).unwrap_or_else(|_| "[]".into()))
+        .bind(serde_json::to_string(&versions).unwrap_or_else(|_| "[]".into()))
+        .bind(&app.compose)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    tracing::info!("线上应用仓库已同步: {} 个应用", apps.len());
+    Ok(apps.len())
+}
+
+#[derive(sqlx::FromRow)]
+struct RemoteRow {
+    key: String,
+    name: String,
+    description: String,
+    category: String,
+    params: String,
+    versions: String,
+    compose: String,
+}
+
+fn row_to_meta(row: &RemoteRow) -> AppMeta {
+    let mut params: Vec<AppParam> = serde_json::from_str(&row.params).unwrap_or_else(|_| Vec::new());
+    let versions: Vec<String> = serde_json::from_str(&row.versions).unwrap_or_default();
+    // 远程版本列表优先作为 IMAGE_VERSION 的选项，让安装抽屉能选到完整版本
+    if !versions.is_empty() {
+        for p in params.iter_mut() {
+            if p.key == "IMAGE_VERSION" {
+                p.options = versions.clone();
+                let has_default = p
+                    .default
+                    .as_deref()
+                    .map(|d| versions.iter().any(|v| v == d))
+                    .unwrap_or(false);
+                if !has_default {
+                    p.default = versions.first().cloned();
+                }
+            }
+        }
+    }
     AppMeta {
-        key: app.key.clone(),
-        name: app.name.clone(),
-        description: app.description.clone(),
-        category: app.category.clone(),
-        params: app.params.clone(),
+        key: row.key.clone(),
+        name: row.name.clone(),
+        description: row.description.clone(),
+        category: row.category.clone(),
+        params,
     }
 }
 
-/// 应用目录：配置了线上仓库时优先远程，失败回落内置
-pub async fn catalog(registry_url: Option<&str>) -> Vec<AppMeta> {
+/// 本地库中的应用；从未同步过返回 None
+async fn local_apps(pool: &SqlitePool) -> Option<Vec<AppMeta>> {
+    let rows = sqlx::query_as::<_, RemoteRow>(
+        "SELECT key, name, description, category, params, versions, compose FROM apps_remote ORDER BY key",
+    )
+        .fetch_all(pool)
+        .await
+        .ok()?;
+    if rows.is_empty() {
+        return None;
+    }
+    Some(rows.iter().map(row_to_meta).collect())
+}
+
+async fn find_local_row(pool: &SqlitePool, key: &str) -> AppResult<Option<RemoteRow>> {
+    let row = sqlx::query_as::<_, RemoteRow>(
+        "SELECT key, name, description, category, params, versions, compose FROM apps_remote WHERE key = ?",
+    )
+        .bind(key)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row)
+}
+
+/// 应用目录：本地库优先；为空时尝试同步一次；失败回落内置模板
+pub async fn catalog(pool: &SqlitePool, registry_url: Option<&str>) -> Vec<AppMeta> {
+    if let Some(apps) = local_apps(pool).await {
+        return apps;
+    }
     if let Some(url) = registry_url {
-        if let Some(apps) = remote_apps(url).await {
-            tracing::info!("应用目录来自线上仓库: {} 个应用", apps.len());
-            return apps.iter().map(remote_to_meta).collect();
+        if sync_catalog(pool, url).await.is_ok() {
+            if let Some(apps) = local_apps(pool).await {
+                return apps;
+            }
         }
         tracing::warn!("线上应用仓库不可用，回落内置模板");
     }
     all_apps().into_iter().map(|(m, _)| m).collect()
 }
 
-/// 解析应用模板：远程优先，回落内置
+/// 解析应用模板：本地库优先；查不到再同步一次重试；最后回落内置
 async fn resolve_app(
+    pool: &SqlitePool,
     key: &str,
     registry_url: Option<&str>,
 ) -> AppResult<(AppMeta, String)> {
+    if let Some(row) = find_local_row(pool, key).await? {
+        let compose = row.compose.clone();
+        return Ok((row_to_meta(&row), compose));
+    }
     if let Some(url) = registry_url {
-        if let Some(apps) = remote_apps(url).await {
-            if let Some(app) = apps.iter().find(|a| a.key == key) {
-                return Ok((remote_to_meta(app), app.compose.clone()));
-            }
+        let _ = sync_catalog(pool, url).await;
+        if let Some(row) = find_local_row(pool, key).await? {
+            let compose = row.compose.clone();
+            return Ok((row_to_meta(&row), compose));
         }
     }
     all_apps()
@@ -299,6 +373,21 @@ async fn resolve_app(
         .find(|(m, _)| m.key == key)
         .map(|(m, y)| (m, y.to_string()))
         .ok_or_else(|| AppError::BadRequest(format!("未知应用: {key}")))
+}
+
+/// 后台周期同步（每 10 分钟）；未配置线上仓库则不启动
+pub fn spawn_sync(pool: SqlitePool, registry_url: Option<String>) {
+    let Some(url) = registry_url else { return };
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(600));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticker.tick().await;
+            if let Err(e) = sync_catalog(&pool, &url).await {
+                tracing::warn!("周期同步线上应用仓库失败: {e}");
+            }
+        }
+    });
 }
 
 /// 构建 .env 键值：模板参数 + 派生 PORT_BIND；校验模板占位符全部有值
@@ -389,7 +478,7 @@ pub async fn install(
     req: &AppInstallRequest,
     registry_url: Option<&str>,
 ) -> AppResult<String> {
-    let (meta, yaml) = resolve_app(&req.key, registry_url).await?;
+    let (meta, yaml) = resolve_app(pool, &req.key, registry_url).await?;
     let name = req.name.trim();
     let name_ok = !name.is_empty()
         && name.len() <= 64

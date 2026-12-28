@@ -12,6 +12,8 @@ RestartSec=3
 Environment=RUST_LOG=openpanel_server=info,sqlx=warn
 Environment=OPENPANEL_DATA_DIR=/opt/openpanel/data
 Environment=OPENPANEL_STATIC_DIR=/opt/openpanel/web/dist
+# 线上软件仓库（Cloudflare Worker）；失败时自动回落内置模板
+Environment=OPENPANEL_APPS_REGISTRY=https://registry.jaricloud.ccwu.cc
 
 [Install]
 WantedBy=multi-user.target
