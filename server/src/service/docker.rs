@@ -10,7 +10,10 @@ use bollard::Docker;
 use futures_util::StreamExt;
 use futures_util::SinkExt;
 
-use crate::dto::{ContainerDto, ContainerStatDto, DockerStatus, ImageDto, NetworkDto, VolumeDto};
+use crate::dto::{
+    ContainerDto, ContainerStatDto, DockerDaemonConfig, DockerStatus, ImageDto, NetworkDto,
+    VolumeDto,
+};
 use crate::error::{AppError, AppResult};
 use crate::service::tasks::TaskStore;
 
@@ -491,10 +494,137 @@ impl DockerService {
         self.docker.clone()
     }
 
+    // ---------- Docker 守护进程配置（/etc/docker/daemon.json） ----------
+
+    fn daemon_str_list(v: &serde_json::Value, key: &str) -> Vec<String> {
+        v.get(key)
+            .and_then(|x| x.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|s| s.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// 读取当前守护进程配置（daemon.json 缺失时给默认值）
+    pub async fn daemon_config(&self) -> AppResult<DockerDaemonConfig> {
+        let raw =
+            tokio::fs::read_to_string(DAEMON_JSON_PATH).await.unwrap_or_else(|_| "{}".into());
+        let v: serde_json::Value =
+            serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}));
+        let log_opts = v.get("log-opts").and_then(|x| x.as_object());
+        let cgroup_systemd = v
+            .get("exec-opts")
+            .and_then(|x| x.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|s| s.as_str())
+                    .any(|s| s.contains("native.cgroupdriver=systemd"))
+            })
+            .unwrap_or(false);
+        let nvidia = std::path::Path::new("/usr/bin/nvidia-container-runtime").exists()
+            || std::path::Path::new("/usr/local/bin/nvidia-container-runtime").exists()
+            || v.get("runtimes")
+                .and_then(|x| x.as_object())
+                .map(|m| m.contains_key("nvidia"))
+                .unwrap_or(false);
+        Ok(DockerDaemonConfig {
+            registry_mirrors: Self::daemon_str_list(&v, "registry-mirrors"),
+            insecure_registries: Self::daemon_str_list(&v, "insecure-registries"),
+            ipv6: v.get("ipv6").and_then(|x| x.as_bool()).unwrap_or(false),
+            log_rotation: v.get("log-opts").is_some(),
+            log_max_size: log_opts
+                .and_then(|o| o.get("max-size"))
+                .and_then(|s| s.as_str())
+                .unwrap_or("50m")
+                .to_string(),
+            log_max_file: log_opts
+                .and_then(|o| o.get("max-file"))
+                .and_then(|s| s.as_str())
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(3),
+            iptables: v.get("iptables").and_then(|x| x.as_bool()).unwrap_or(true),
+            live_restore: v.get("live-restore").and_then(|x| x.as_bool()).unwrap_or(false),
+            cgroup_driver: if cgroup_systemd {
+                "systemd".into()
+            } else {
+                "cgroupfs".into()
+            },
+            socket_path: std::env::var("DOCKER_HOST")
+                .unwrap_or_else(|_| "unix:///var/run/docker.sock".into()),
+            nvidia_runtime: nvidia,
+            daemon_json_path: DAEMON_JSON_PATH.into(),
+        })
+    }
+
+    /// 写回 daemon.json（保留文件中的未知字段）
+    pub async fn write_daemon_config(&self, cfg: &DockerDaemonConfig) -> AppResult<()> {
+        let raw =
+            tokio::fs::read_to_string(DAEMON_JSON_PATH).await.unwrap_or_else(|_| "{}".into());
+        let mut v: serde_json::Value =
+            serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}));
+        let obj = v
+            .as_object_mut()
+            .ok_or_else(|| AppError::BadRequest("daemon.json 顶层不是对象".into()))?;
+        obj.insert("registry-mirrors".into(), serde_json::json!(cfg.registry_mirrors));
+        obj.insert(
+            "insecure-registries".into(),
+            serde_json::json!(cfg.insecure_registries),
+        );
+        obj.insert("ipv6".into(), serde_json::json!(cfg.ipv6));
+        obj.insert("iptables".into(), serde_json::json!(cfg.iptables));
+        obj.insert("live-restore".into(), serde_json::json!(cfg.live_restore));
+        if cfg.log_rotation {
+            obj.insert("log-driver".into(), serde_json::json!("json-file"));
+            obj.insert(
+                "log-opts".into(),
+                serde_json::json!({ "max-size": cfg.log_max_size, "max-file": cfg.log_max_file }),
+            );
+        } else {
+            obj.remove("log-driver");
+            obj.remove("log-opts");
+        }
+        if cfg.cgroup_driver == "systemd" {
+            obj.insert(
+                "exec-opts".into(),
+                serde_json::json!(["native.cgroupdriver=systemd"]),
+            );
+        } else {
+            obj.remove("exec-opts");
+        }
+        let pretty = serde_json::to_string_pretty(&v)
+            .map_err(|e| AppError::BadRequest(format!("序列化 daemon.json 失败: {e}")))?;
+        tokio::fs::write(DAEMON_JSON_PATH, pretty)
+            .await
+            .map_err(|e| AppError::BadRequest(format!("写入 daemon.json 失败: {e}")))?;
+        Ok(())
+    }
+
+    /// 重启 Docker 守护进程使配置生效
+    pub async fn restart_docker(&self) -> AppResult<()> {
+        let out = tokio::process::Command::new("systemctl")
+            .args(["restart", "docker"])
+            .output()
+            .await
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("执行 systemctl 失败: {e}")))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(AppError::BadRequest(if err.is_empty() {
+                "重启 Docker 失败".into()
+            } else {
+                err
+            }));
+        }
+        Ok(())
+    }
+
     fn bollard_error(e: bollard::errors::Error) -> AppError {
         AppError::BadRequest(format!("Docker 操作失败: {e}"))
     }
 }
+
+const DAEMON_JSON_PATH: &str = "/etc/docker/daemon.json";
 
 /// 容器终端桥接：WebSocket <-> exec 的 stdin/stdout
 pub async fn terminal_bridge(

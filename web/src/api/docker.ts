@@ -2,6 +2,7 @@ import { api } from './client';
 import type {
   ContainerDto,
   ContainerStat,
+  DockerDaemonConfig,
   DockerStatus,
   ImageDto,
   NetworkDto,
@@ -11,6 +12,9 @@ import type {
 export const dockerApi = {
   status: () => api.get<DockerStatus>('/docker/status'),
   stats: () => api.get<ContainerStat[]>('/docker/stats'),
+  config: () => api.get<DockerDaemonConfig>('/docker/config'),
+  saveConfig: (cfg: DockerDaemonConfig) => api.post<void>('/docker/config', cfg),
+  restartDocker: () => api.post<void>('/docker/config/restart'),
   containers: (keyword?: string) => {
     const query = keyword ? `?keyword=${encodeURIComponent(keyword)}` : '';
     return api.get<ContainerDto[]>(`/docker/containers${query}`);

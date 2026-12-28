@@ -415,6 +415,22 @@ export interface ContainerStat {
   blkWritePerSec: number;
 }
 
+/** Docker 守护进程配置（daemon.json） */
+export interface DockerDaemonConfig {
+  registryMirrors: string[];
+  insecureRegistries: string[];
+  ipv6: boolean;
+  logRotation: boolean;
+  logMaxSize: string;
+  logMaxFile: number;
+  iptables: boolean;
+  liveRestore: boolean;
+  cgroupDriver: string;
+  socketPath: string;
+  nvidiaRuntime: boolean;
+  daemonJsonPath: string;
+}
+
 /** 网站 */
 export interface Website {
   id: number;

@@ -42,6 +42,7 @@ export const menuItems: MenuItem[] = [
       { key: '/container/compose', label: '编排' },
       { key: '/container/volumes', label: '存储卷' },
       { key: '/container/networks', label: '网络' },
+      { key: '/container/config', label: '配置' },
     ],
   },
   {

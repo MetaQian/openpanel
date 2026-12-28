@@ -43,6 +43,34 @@ pub struct ContainerStatDto {
     pub blk_write_per_sec: u64,
 }
 
+/// Docker 守护进程配置（对应 /etc/docker/daemon.json 的主要字段）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerDaemonConfig {
+    /// 镜像加速地址
+    pub registry_mirrors: Vec<String>,
+    /// 私有仓库（insecure-registries）
+    pub insecure_registries: Vec<String>,
+    /// IPv6 支持
+    pub ipv6: bool,
+    /// 日志切割（json-file + max-size/max-file）
+    pub log_rotation: bool,
+    pub log_max_size: String,
+    pub log_max_file: u32,
+    /// iptables 自动规则
+    pub iptables: bool,
+    /// live-restore
+    pub live_restore: bool,
+    /// cgroup 驱动：cgroupfs | systemd
+    pub cgroup_driver: String,
+    /// 守护进程 socket 路径（只读展示）
+    pub socket_path: String,
+    /// NVIDIA 容器运行时是否可用（只读探测）
+    pub nvidia_runtime: bool,
+    /// daemon.json 路径（展示）
+    pub daemon_json_path: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageDto {

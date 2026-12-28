@@ -6,6 +6,7 @@ use axum::Json;
 
 use crate::dto::{
     ContainerActionRequest, ContainerLogsDto, ContainerStatDto, ContainersQuery, DockerStatus,
+    DockerDaemonConfig,
     ImageDto,
     ImageDeleteRequest, LogsQuery, NetworkDto, PullRequest, TaskIdDto, VolumeCreateRequest,
     VolumeDeleteRequest, VolumeDto, WsQuery,
@@ -26,6 +27,33 @@ pub async fn stats(
     _user: AuthUser,
 ) -> AppResult<Json<Vec<ContainerStatDto>>> {
     Ok(Json(state.docker.stats_snapshot().await?))
+}
+
+/// GET /api/v1/docker/config —— 读取 Docker 守护进程配置
+pub async fn daemon_config(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> AppResult<Json<DockerDaemonConfig>> {
+    Ok(Json(state.docker.daemon_config().await?))
+}
+
+/// POST /api/v1/docker/config —— 写回 daemon.json（保存后需重启 Docker 生效）
+pub async fn save_daemon_config(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Json(cfg): Json<DockerDaemonConfig>,
+) -> AppResult<Json<()>> {
+    state.docker.write_daemon_config(&cfg).await?;
+    Ok(Json(()))
+}
+
+/// POST /api/v1/docker/config/restart —— 重启 Docker 守护进程
+pub async fn restart_docker(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> AppResult<Json<()>> {
+    state.docker.restart_docker().await?;
+    Ok(Json(()))
 }
 
 /// GET /api/v1/docker/containers
