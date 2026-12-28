@@ -14,19 +14,29 @@ interface Props {
 export default function TaskModal({ taskId, title, onClose, onDone }: Props) {
   const [task, setTask] = useState<TaskState | null>(null);
   const preRef = useRef<HTMLPreElement>(null);
+  // onDone 多为父组件内联函数，每次渲染都变；放 ref 里避免触发 effect 重跑造成重复提示
+  const onDoneRef = useRef(onDone);
+  useEffect(() => {
+    onDoneRef.current = onDone;
+  }, [onDone]);
+  const notifiedRef = useRef<string | null>(null);
 
   useEffect(() => {
     setTask(null);
-    if (!taskId) return;
+    if (!taskId) {
+      notifiedRef.current = null;
+      return;
+    }
     const timer = setInterval(async () => {
       try {
         const t = await guideApi.task(taskId);
         setTask(t);
         if (t.status !== 'running') {
           clearInterval(timer);
-          if (t.status === 'success') {
+          if (t.status === 'success' && notifiedRef.current !== taskId) {
+            notifiedRef.current = taskId;
             message.success(`${title} 完成`);
-            onDone();
+            onDoneRef.current();
           }
         }
       } catch {
@@ -34,7 +44,7 @@ export default function TaskModal({ taskId, title, onClose, onDone }: Props) {
       }
     }, 1500);
     return () => clearInterval(timer);
-  }, [taskId, title, onDone]);
+  }, [taskId, title]);
 
   // 日志自动滚动到底部
   useEffect(() => {
