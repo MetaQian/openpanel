@@ -1,6 +1,6 @@
 # OpenPanel
 
-OpenPanel 是一个开源的 Linux 服务器运维管理面板，目标是对标 [1Panel](https://github.com/1Panel-dev/1Panel)，提供完全开放的网站、数据库、容器、计划任务等一体化管理能力。
+OpenPanel 是一个开源的 Linux 服务器运维管理面板，提供网站、数据库、容器、计划任务、文件等一体化管理能力，数据完全自主可控、可任意部署。
 
 > 本项目处于早期开发阶段（Phase 0），API 与功能会持续演进。
 
