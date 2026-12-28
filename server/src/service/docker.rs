@@ -619,6 +619,28 @@ impl DockerService {
         Ok(())
     }
 
+    /// 读取 daemon.json 原文（全部配置 tab 用）
+    pub async fn daemon_raw(&self) -> AppResult<String> {
+        Ok(tokio::fs::read_to_string(DAEMON_JSON_PATH)
+            .await
+            .unwrap_or_else(|_| "{}".into()))
+    }
+
+    /// 校验并写回 daemon.json 原文
+    pub async fn write_daemon_raw(&self, raw: &str) -> AppResult<()> {
+        let v: serde_json::Value = serde_json::from_str(raw)
+            .map_err(|e| AppError::BadRequest(format!("JSON 解析失败: {e}")))?;
+        if !v.is_object() {
+            return Err(AppError::BadRequest("daemon.json 顶层必须是 JSON 对象".into()));
+        }
+        let pretty = serde_json::to_string_pretty(&v)
+            .map_err(|e| AppError::BadRequest(format!("序列化失败: {e}")))?;
+        tokio::fs::write(DAEMON_JSON_PATH, pretty)
+            .await
+            .map_err(|e| AppError::BadRequest(format!("写入 daemon.json 失败: {e}")))?;
+        Ok(())
+    }
+
     fn bollard_error(e: bollard::errors::Error) -> AppError {
         AppError::BadRequest(format!("Docker 操作失败: {e}"))
     }

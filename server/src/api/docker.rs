@@ -56,6 +56,29 @@ pub async fn restart_docker(
     Ok(Json(()))
 }
 
+/// GET /api/v1/docker/config/raw —— daemon.json 原文
+pub async fn daemon_raw(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> AppResult<Json<serde_json::Value>> {
+    Ok(Json(serde_json::json!({ "raw": state.docker.daemon_raw().await? })))
+}
+
+#[derive(serde::Deserialize)]
+pub struct RawConfigRequest {
+    pub raw: String,
+}
+
+/// POST /api/v1/docker/config/raw —— 直接写回 daemon.json 原文
+pub async fn save_daemon_raw(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Json(req): Json<RawConfigRequest>,
+) -> AppResult<Json<()>> {
+    state.docker.write_daemon_raw(&req.raw).await?;
+    Ok(Json(()))
+}
+
 /// GET /api/v1/docker/containers
 pub async fn containers(
     State(state): State<AppState>,

@@ -14,6 +14,8 @@ export const dockerApi = {
   stats: () => api.get<ContainerStat[]>('/docker/stats'),
   config: () => api.get<DockerDaemonConfig>('/docker/config'),
   saveConfig: (cfg: DockerDaemonConfig) => api.post<void>('/docker/config', cfg),
+  rawConfig: () => api.get<{ raw: string }>('/docker/config/raw'),
+  saveRawConfig: (raw: string) => api.post<void>('/docker/config/raw', { raw }),
   restartDocker: () => api.post<void>('/docker/config/restart'),
   containers: (keyword?: string) => {
     const query = keyword ? `?keyword=${encodeURIComponent(keyword)}` : '';

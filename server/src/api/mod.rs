@@ -149,6 +149,7 @@ pub fn router(state: AppState) -> Router {
                 .route("/status", get(docker::status))
                 .route("/stats", get(docker::stats))
                 .route("/config", get(docker::daemon_config).post(docker::save_daemon_config))
+                .route("/config/raw", get(docker::daemon_raw).post(docker::save_daemon_raw))
                 .route("/config/restart", post(docker::restart_docker))
                 .route("/containers", get(docker::containers))
                 .route("/containers/{id}/action", post(docker::action))
