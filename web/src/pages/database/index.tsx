@@ -204,6 +204,7 @@ function ManageDrawer({
       open
       onClose={onClose}
       destroyOnHidden
+      width={780}
     >
       {instance.rootPassword && (
         <Card size="small" style={{ marginBottom: 16 }}>
@@ -269,8 +270,8 @@ function ManageDrawer({
           size="small"
           title="账号"
           style={{ marginTop: 16 }}
-          extra={
-            <Space wrap>
+        >
+          <Space wrap style={{ marginBottom: 12 }}>
               <Input
                 style={{ width: 120 }}
                 placeholder="账号名"
@@ -310,8 +311,6 @@ function ManageDrawer({
                 创建
               </Button>
             </Space>
-          }
-        >
           <Table
             rowKey={(r) => `${r.name}@${r.host ?? ''}`}
             size="small"
