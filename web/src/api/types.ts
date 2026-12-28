@@ -401,6 +401,18 @@ export interface ComposeProject {
   appKey?: string;
 }
 
+/** 容器实时指标快照 */
+export interface ContainerStat {
+  id: string;
+  name: string;
+  cpuPercent: number;
+  memUsage: number;
+  memLimit: number;
+  memPercent: number;
+  netRxPerSec: number;
+  netTxPerSec: number;
+}
+
 /** 网站 */
 export interface Website {
   id: number;

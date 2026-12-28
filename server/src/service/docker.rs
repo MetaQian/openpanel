@@ -10,7 +10,7 @@ use bollard::Docker;
 use futures_util::StreamExt;
 use futures_util::SinkExt;
 
-use crate::dto::{ContainerDto, DockerStatus, ImageDto, NetworkDto, VolumeDto};
+use crate::dto::{ContainerDto, ContainerStatDto, DockerStatus, ImageDto, NetworkDto, VolumeDto};
 use crate::error::{AppError, AppResult};
 use crate::service::tasks::TaskStore;
 
@@ -137,6 +137,90 @@ impl DockerService {
             .collect();
         items.sort_by(|a, b| b.created.cmp(&a.created));
         Ok(items)
+    }
+
+    /// 容器实时指标快照：两次采样间隔 1 秒，计算 CPU / 网络速率
+    pub async fn stats_snapshot(&self) -> AppResult<Vec<ContainerStatDto>> {
+        let list = self
+            .docker
+            .list_containers(Some(ListContainersOptions {
+                all: false,
+                ..Default::default()
+            }))
+            .await
+            .map_err(|_| Self::unavailable())?;
+
+        let mut first: Vec<(String, String, bollard::models::ContainerStatsResponse)> = Vec::new();
+        for c in &list {
+            let id = c.id.clone().unwrap_or_default();
+            if id.is_empty() {
+                continue;
+            }
+            let name = c
+                .names
+                .clone()
+                .and_then(|n| n.first().cloned())
+                .unwrap_or_default();
+            if let Some(Ok(s)) = self.docker.stats(&id, None).next().await {
+                first.push((id, name, s));
+            }
+        }
+
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        let net_sum = |s: &bollard::models::ContainerStatsResponse| -> (u64, u64) {
+            let (mut rx, mut tx) = (0u64, 0u64);
+            if let Some(m) = &s.networks {
+                for n in m.values() {
+                    rx += n.rx_bytes.unwrap_or(0);
+                    tx += n.tx_bytes.unwrap_or(0);
+                }
+            }
+            (rx, tx)
+        };
+
+        let mut out = Vec::new();
+        for (id, name, s1) in first {
+            let Some(Ok(s2)) = self.docker.stats(&id, None).next().await else {
+                continue;
+            };
+            let cpu = match (&s1.cpu_stats, &s2.cpu_stats) {
+                (Some(c1), Some(c2)) => {
+                    let t1 = c1.cpu_usage.as_ref().and_then(|u| u.total_usage).unwrap_or(0);
+                    let t2 = c2.cpu_usage.as_ref().and_then(|u| u.total_usage).unwrap_or(0);
+                    let sys1 = c1.system_cpu_usage.unwrap_or(0);
+                    let sys2 = c2.system_cpu_usage.unwrap_or(0);
+                    let cpus = c2.online_cpus.unwrap_or(1) as f64;
+                    if sys2 > sys1 {
+                        (t2 - t1) as f64 / (sys2 - sys1) as f64 * cpus * 100.0
+                    } else {
+                        0.0
+                    }
+                }
+                _ => 0.0,
+            };
+            let (mem_usage, mem_limit) = match &s2.memory_stats {
+                Some(m) => (m.usage.unwrap_or(0), m.limit.unwrap_or(0)),
+                None => (0, 0),
+            };
+            let (rx1, tx1) = net_sum(&s1);
+            let (rx2, tx2) = net_sum(&s2);
+            out.push(ContainerStatDto {
+                id: id.chars().take(12).collect(),
+                name: name.trim_start_matches('/').to_string(),
+                cpu_percent: (cpu * 10.0).round() / 10.0,
+                mem_usage,
+                mem_limit,
+                mem_percent: if mem_limit > 0 {
+                    (mem_usage as f64 / mem_limit as f64 * 1000.0).round() / 10.0
+                } else {
+                    0.0
+                },
+                net_rx_per_sec: rx2.saturating_sub(rx1),
+                net_tx_per_sec: tx2.saturating_sub(tx1),
+            });
+        }
+        Ok(out)
     }
 
     pub async fn container_action(&self, id: &str, action: &str, force: bool) -> AppResult<()> {

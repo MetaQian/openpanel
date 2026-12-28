@@ -1,6 +1,7 @@
 import { api } from './client';
 import type {
   ContainerDto,
+  ContainerStat,
   DockerStatus,
   ImageDto,
   NetworkDto,
@@ -9,6 +10,7 @@ import type {
 
 export const dockerApi = {
   status: () => api.get<DockerStatus>('/docker/status'),
+  stats: () => api.get<ContainerStat[]>('/docker/stats'),
   containers: (keyword?: string) => {
     const query = keyword ? `?keyword=${encodeURIComponent(keyword)}` : '';
     return api.get<ContainerDto[]>(`/docker/containers${query}`);

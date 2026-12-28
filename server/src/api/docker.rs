@@ -5,7 +5,8 @@ use axum::response::Response;
 use axum::Json;
 
 use crate::dto::{
-    ContainerActionRequest, ContainerLogsDto, ContainersQuery, DockerStatus, ImageDto,
+    ContainerActionRequest, ContainerLogsDto, ContainerStatDto, ContainersQuery, DockerStatus,
+    ImageDto,
     ImageDeleteRequest, LogsQuery, NetworkDto, PullRequest, TaskIdDto, VolumeCreateRequest,
     VolumeDeleteRequest, VolumeDto, WsQuery,
 };
@@ -17,6 +18,14 @@ use crate::state::AppState;
 /// GET /api/v1/docker/status
 pub async fn status(State(state): State<AppState>, _user: AuthUser) -> AppResult<Json<DockerStatus>> {
     Ok(Json(state.docker.status().await?))
+}
+
+/// GET /api/v1/docker/stats —— 容器实时指标快照（CPU/内存/网络）
+pub async fn stats(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> AppResult<Json<Vec<ContainerStatDto>>> {
+    Ok(Json(state.docker.stats_snapshot().await?))
 }
 
 /// GET /api/v1/docker/containers

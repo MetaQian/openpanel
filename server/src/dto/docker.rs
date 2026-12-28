@@ -26,6 +26,21 @@ pub struct ContainerDto {
     pub created: String,
 }
 
+/// 容器实时指标快照（CPU/内存/网络速率）
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContainerStatDto {
+    pub id: String,
+    pub name: String,
+    /// CPU 使用率（相对单核 100%，可超 100%）
+    pub cpu_percent: f64,
+    pub mem_usage: u64,
+    pub mem_limit: u64,
+    pub mem_percent: f64,
+    pub net_rx_per_sec: u64,
+    pub net_tx_per_sec: u64,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageDto {

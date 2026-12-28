@@ -147,6 +147,7 @@ pub fn router(state: AppState) -> Router {
             "/docker",
             Router::new()
                 .route("/status", get(docker::status))
+                .route("/stats", get(docker::stats))
                 .route("/containers", get(docker::containers))
                 .route("/containers/{id}/action", post(docker::action))
                 .route("/containers/{id}/logs", get(docker::logs))
