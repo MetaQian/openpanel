@@ -58,7 +58,8 @@ make dev-web
 ```bash
 # 公开仓库直接执行；私有仓库需先 export GITHUB_TOKEN
 export GITHUB_TOKEN=ghp_xxx   # 私有仓库必填，公开仓库不需要
-curl -fsSL https://raw.githubusercontent.com/MetaQian/openpanel/main/deploy/install.sh | bash
+curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+  https://raw.githubusercontent.com/MetaQian/openpanel/main/deploy/install.sh | bash
 ```
 
 可覆盖的环境变量：
