@@ -90,6 +90,7 @@ fn build_auth_response(state: &AppState, user: UserRow) -> AppResult<AuthRespons
 }
 
 #[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ChangePasswordRequest {
     pub old_password: String,
     pub new_password: String,

@@ -152,6 +152,7 @@ pub fn decode_token(secret: &str, token: &str) -> AppResult<Claims> {
 
 /// 用户档案（不含密码哈希）
 #[derive(sqlx::FromRow, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UserProfile {
     pub id: i64,
     pub username: String,

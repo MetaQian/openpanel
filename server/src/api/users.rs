@@ -16,6 +16,7 @@ pub async fn list(
 }
 
 #[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateUserRequest {
     pub username: String,
     pub password: String,
@@ -50,6 +51,7 @@ pub async fn create(
 }
 
 #[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateUserRequest {
     #[serde(default)]
     pub nickname: Option<String>,
@@ -76,6 +78,7 @@ pub async fn update(
 }
 
 #[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ResetPasswordRequest {
     pub password: String,
 }
