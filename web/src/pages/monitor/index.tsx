@@ -46,6 +46,14 @@ export default function MonitorPage() {
   const [range, setRange] = useState('24h');
   const [data, setData] = useState<HistoryResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [cores, setCores] = useState(1);
+
+  useEffect(() => {
+    dashboardApi
+      .overview()
+      .then((o) => setCores(o.cpu.cores || 1))
+      .catch(() => undefined);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -71,10 +79,17 @@ export default function MonitorPage() {
       grid: baseGrid,
       tooltip: { trigger: 'axis' },
       xAxis: timeAxis(),
-      yAxis: { type: 'value', max: 100, axisLabel: { formatter: '{value}%' } },
-      series: [lineSeries('CPU 使用率', points.map((p) => [p.ts * 1000, p.cpu]), '#1677ff')],
+      // 多核累计口径：整机使用率 × 核数，可超过 100%
+      yAxis: { type: 'value', min: 0, axisLabel: { formatter: '{value}%' } },
+      series: [
+        lineSeries(
+          'CPU 使用率',
+          points.map((p) => [p.ts * 1000, +(p.cpu * cores).toFixed(1)]),
+          '#1677ff',
+        ),
+      ],
     }),
-    [points],
+    [points, cores],
   );
 
   const memOption = useMemo<EChartsOption>(

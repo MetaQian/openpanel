@@ -154,12 +154,23 @@ export default function DashboardPage() {
     .slice(0, 5);
 
   const pts = hist?.points ?? [];
+  const cores = data.cpu.cores || 1;
   const cpuOption: EChartsOption = {
     tooltip: { trigger: 'axis', valueFormatter: (v) => `${Number(v).toFixed(1)}%` },
     grid: GRID,
     xAxis: timeAxis(range),
-    yAxis: percentY(),
-    series: [line('CPU 使用率', pts.map((p) => [p.ts * 1000, +(p.cpu * 100).toFixed(2)]), C_CPU, true)],
+    // 多核累计口径：整机使用率 × 核数，可超过 100%
+    yAxis: {
+      type: 'value',
+      min: 0,
+      axisLabel: AXIS_LABEL,
+      axisLine: AXIS_LINE,
+      axisTick: { show: false },
+      splitLine: SPLIT_LINE,
+    },
+    series: [
+      line('CPU 使用率', pts.map((p) => [p.ts * 1000, +(p.cpu * cores).toFixed(1)]), C_CPU, true),
+    ],
   };
   const memOption: EChartsOption = {
     tooltip: {
@@ -334,7 +345,9 @@ export default function DashboardPage() {
       >
         <Row gutter={[24, 16]}>
           <Col xs={24} lg={12}>
-            <div style={{ fontSize: 12, color: '#646a73', marginBottom: 4 }}>CPU 使用率（%）</div>
+            <div style={{ fontSize: 12, color: '#646a73', marginBottom: 4 }}>
+              CPU 使用率（%，{cores} 核累计）
+            </div>
             <Chart option={cpuOption} height={170} />
           </Col>
           <Col xs={24} lg={12}>
