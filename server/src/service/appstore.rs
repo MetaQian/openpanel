@@ -506,6 +506,12 @@ pub async fn install(
     let env = build_env(&yaml, req, &meta)?;
     // 启动前端口预检：按实际绑定地址判定（外部访问=0.0.0.0，否则=127.0.0.1）
     if let Some(port) = env.get("HOST_PORT").and_then(|v| v.parse::<u16>().ok()) {
+        // 80/443 为网站功能保留端口，应用一律不得占用（无论网站是否已建）
+        if port == 80 || port == 443 {
+            return Err(AppError::BadRequest(format!(
+                "端口 {port} 为网站功能保留端口，应用不可占用"
+            )));
+        }
         let bind = if req.external_access {
             "0.0.0.0"
         } else {

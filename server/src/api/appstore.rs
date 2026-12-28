@@ -56,6 +56,14 @@ pub struct PortCheckResponse {
 pub async fn port_check(
     Query(q): Query<PortCheckQuery>,
 ) -> AppResult<Json<PortCheckResponse>> {
+    // 80/443 为网站功能保留端口
+    if q.port == 80 || q.port == 443 {
+        return Ok(Json(PortCheckResponse {
+            free: false,
+            process: Some("网站功能保留".into()),
+            pid: None,
+        }));
+    }
     let bind = q.addr.as_deref().unwrap_or("127.0.0.1");
     match process::port_conflict(q.port, bind) {
         Some(h) => Ok(Json(PortCheckResponse {
