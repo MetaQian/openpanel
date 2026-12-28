@@ -39,24 +39,34 @@ export default function BasicLayout() {
   };
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
-      <Sider trigger={null} collapsible collapsed={collapsed} width={216} theme="dark">
+    <Layout style={{ height: '100vh', overflow: 'hidden' }}>
+      <Sider
+        trigger={null}
+        collapsible
+        collapsed={collapsed}
+        width={216}
+        theme="dark"
+        style={{ height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
+      >
         <div className="layout-logo">
           <CloudServerOutlined style={{ fontSize: 22, flexShrink: 0 }} />
           {!collapsed && 'OpenPanel'}
         </div>
-        <Menu
-          theme="dark"
-          mode="inline"
-          selectedKeys={[location.pathname]}
-          defaultOpenKeys={defaultOpenKeys}
-          items={menuItems}
-          onClick={({ key }) => navigate(key)}
-          style={{ borderInlineEnd: 'none' }}
-        />
+        {/* 菜单独立滚动，不随右侧内容联动 */}
+        <div className="sider-scroll" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
+          <Menu
+            theme="dark"
+            mode="inline"
+            selectedKeys={[location.pathname]}
+            defaultOpenKeys={defaultOpenKeys}
+            items={menuItems}
+            onClick={({ key }) => navigate(key)}
+            style={{ borderInlineEnd: 'none' }}
+          />
+        </div>
       </Sider>
-      <Layout>
-        <Header className="layout-header">
+      <Layout style={{ height: '100vh', overflow: 'hidden' }}>
+        <Header className="layout-header" style={{ flexShrink: 0 }}>
           <Button
             type="text"
             icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
@@ -72,7 +82,7 @@ export default function BasicLayout() {
             </Dropdown>
           </Space>
         </Header>
-        <Content className="layout-content">
+        <Content className="layout-content" style={{ overflowY: 'auto' }}>
           <Outlet />
         </Content>
       </Layout>

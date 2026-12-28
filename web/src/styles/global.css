@@ -70,6 +70,26 @@ body {
   padding: 16px;
 }
 
+/* 侧栏与内容区独立滚动：细滚动条 */
+.sider-scroll::-webkit-scrollbar,
+.layout-content::-webkit-scrollbar {
+  width: 6px;
+}
+.sider-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.25);
+  border-radius: 3px;
+}
+.sider-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.layout-content::-webkit-scrollbar-thumb {
+  background: #d0d3d6;
+  border-radius: 3px;
+}
+.layout-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 /* 通用页面元素 */
 .page-header {
   display: flex;
