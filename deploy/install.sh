@@ -66,13 +66,20 @@ docker compose version >/dev/null 2>&1 || \
 AUTH=()
 [ -n "${GITHUB_TOKEN:-}" ] && AUTH=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
 TARBALL="openpanel-${OP_VERSION}-linux-${OP_ARCH}.tar.gz"
-URL="https://github.com/${REPO}/releases/download/${OP_VERSION}/${TARBALL}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-log "下载 ${URL}"
-curl -fL --retry 2 "${AUTH[@]}" -o "${TMP}/${TARBALL}" "${URL}" \
-  || die "下载失败（私有仓库需设置 GITHUB_TOKEN，或确认 ${VERSION} 已发布 ${OP_ARCH} 包）"
+if [ -n "${OPENPANEL_LOCAL_TARBALL:-}" ]; then
+  log "使用本地包 ${OPENPANEL_LOCAL_TARBALL}"
+  cp "${OPENPANEL_LOCAL_TARBALL}" "${TMP}/${TARBALL}"
+else
+  URL="https://github.com/${REPO}/releases/download/${OP_VERSION}/${TARBALL}"
+  log "下载 ${URL}"
+  # 进度条便于观察；60 秒内低于 1KB/s 视为卡死中止，避免慢网络下挂死
+  curl -fL --retry 2 --connect-timeout 15 --speed-limit 1024 --speed-time 60 \
+    --progress-bar "${AUTH[@]}" -o "${TMP}/${TARBALL}" "${URL}" \
+    || die "下载失败（私有仓库需设置 GITHUB_TOKEN；慢网络可设 http_proxy/https_proxy，或用 OPENPANEL_LOCAL_TARBALL 离线安装）"
+fi
 
 log "安装到 ${INSTALL_DIR}"
 mkdir -p "${INSTALL_DIR}/bin" "${INSTALL_DIR}/web" "${INSTALL_DIR}/data"

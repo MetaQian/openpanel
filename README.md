@@ -68,6 +68,11 @@ curl -fsSL https://raw.githubusercontent.com/MetaQian/openpanel/main/deploy/inst
 | `OPENPANEL_VERSION` | `v0.1.0` | 发布的 Release 版本 |
 | `OPENPANEL_INSTALL_DIR` | `/opt/openpanel` | 安装目录 |
 | `OPENPANEL_REPO` | `MetaQian/openpanel` | 仓库（fork 时可改） |
+| `GITHUB_TOKEN` | 空 | 私有仓库认证 |
+| `OPENPANEL_LOCAL_TARBALL` | 空 | 离线安装包路径（跳过下载） |
+
+国内网络直连 GitHub 慢时：设置 `http_proxy`/`https_proxy`，或先从别处下载
+`openpanel-v0.1.0-linux-<arch>.tar.gz` 再用 `OPENPANEL_LOCAL_TARBALL=/path/to/包 bash install.sh` 安装。
 
 ### 已适配的操作系统与架构
 
