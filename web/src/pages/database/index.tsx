@@ -200,7 +200,6 @@ function ManageDrawer({
   return (
     <Drawer
       title={`${ENGINE_LABEL[instance.engine] ?? instance.engine} · ${instance.containerName}`}
-      width={720}
       open
       onClose={onClose}
       destroyOnHidden
