@@ -214,6 +214,10 @@ pub fn router(state: AppState) -> Router {
 
     let mut app = Router::new().nest("/api/v1", api);
 
+    // 缓存策略：hash 资源长缓存，其余（index.html / SPA 路由 / API）不缓存，
+    // 避免发版后浏览器拿旧 index.html 引用旧 bundle
+    app = app.layer(axum::middleware::from_fn(cache_control));
+
     // 静态资源 + SPA fallback（生产模式）
     if let Some(dir) = &state.config.static_dir {
         if dir.is_dir() {
@@ -229,4 +233,23 @@ pub fn router(state: AppState) -> Router {
 /// 未匹配 API 的兜底：返回统一 404
 async fn api_not_found() -> AppResult<Json<Value>> {
     Err(AppError::NotFound)
+}
+
+/// 缓存策略中间件：/assets/ 下的 hash 资源 immutable 长缓存；其余 no-cache
+async fn cache_control(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let path = req.uri().path().to_string();
+    let mut res = next.run(req).await;
+    let cache = if path.starts_with("/assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    if let Ok(v) = axum::http::HeaderValue::from_str(cache) {
+        res.headers_mut()
+            .insert(axum::http::header::CACHE_CONTROL, v);
+    }
+    res
 }

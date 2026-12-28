@@ -33,8 +33,6 @@ export default function BasicLayout() {
   }, [user]);
 
   const userMenu: MenuProps['items'] = [
-    { key: 'profile', icon: <UserOutlined />, label: '账号设置' },
-    { type: 'divider' },
     { key: 'logout', icon: <LogoutOutlined />, label: '退出登录' },
   ];
 
