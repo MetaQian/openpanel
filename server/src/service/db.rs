@@ -23,7 +23,7 @@ fn parse_grant_lines(text: &str) -> Vec<String> {
             let rest = &line[pos + 5..];
             if let Some(end) = rest.find('`') {
                 let db = &rest[..end];
-                if db != "*" && !out.iter().any(|d| d == db) {
+                if !db.is_empty() && db != "*" && !out.iter().any(|d| d == db) {
                     out.push(db.to_string());
                 }
             }
