@@ -43,8 +43,12 @@ export default function SettingPage() {
   const saveRegistry = async () => {
     setSavingReg(true);
     try {
-      await appstoreApi.setRegistry(registryUrl.trim());
-      message.success('线上仓库地址已保存，应用商店将在下次同步时生效');
+      const res = await appstoreApi.setRegistry(registryUrl.trim());
+      if (res.synced) {
+        message.success('线上仓库地址已保存，并已同步一次');
+      } else {
+        message.warning(`地址已保存，但同步失败：${res.error ?? '未知错误'}（下次同步会重试）`);
+      }
       void load();
     } catch {
       // 已提示

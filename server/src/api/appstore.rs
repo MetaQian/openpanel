@@ -37,6 +37,10 @@ pub async fn sync(
 #[derive(serde::Serialize)]
 pub struct RegistryDto {
     pub url: String,
+    /// 保存后是否已成功同步一次
+    pub synced: bool,
+    /// 同步失败时的原因（不影响保存结果）
+    pub error: Option<String>,
 }
 
 /// GET /api/v1/settings/apps-registry —— 当前生效的线上仓库地址
@@ -47,7 +51,11 @@ pub async fn get_apps_registry(
     let url =
         appstore::resolve_registry_url(&state.db, state.config.apps_registry_url.as_deref()).await
             .unwrap_or_default();
-    Ok(Json(RegistryDto { url }))
+    Ok(Json(RegistryDto {
+        url,
+        synced: true,
+        error: None,
+    }))
 }
 
 #[derive(serde::Deserialize)]
@@ -68,9 +76,26 @@ pub async fn set_apps_registry(
         ));
     }
     appstore::set_setting(&state.db, "apps_registry_url", url).await?;
-    Ok(Json(RegistryDto {
-        url: url.to_string(),
-    }))
+    // 保存后立即同步一次，不等周期任务
+    if url.is_empty() {
+        return Ok(Json(RegistryDto {
+            url: url.to_string(),
+            synced: true,
+            error: None,
+        }));
+    }
+    match appstore::sync_catalog(&state.db, url).await {
+        Ok(_) => Ok(Json(RegistryDto {
+            url: url.to_string(),
+            synced: true,
+            error: None,
+        })),
+        Err(e) => Ok(Json(RegistryDto {
+            url: url.to_string(),
+            synced: false,
+            error: Some(e.to_string()),
+        })),
+    }
 }
 
 #[derive(serde::Deserialize)]
