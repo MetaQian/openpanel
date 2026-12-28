@@ -69,12 +69,13 @@ pub async fn set_apps_registry(
     _user: AuthUser,
     Json(req): Json<RegistryRequest>,
 ) -> AppResult<Json<RegistryDto>> {
-    let url = req.url.trim().trim_end_matches('/');
-    if !url.is_empty() && !(url.starts_with("http://") || url.starts_with("https://")) {
+    let raw = req.url.trim();
+    if !raw.is_empty() && !(raw.starts_with("http://") || raw.starts_with("https://")) {
         return Err(AppError::BadRequest(
             "仓库地址需以 http:// 或 https:// 开头".into(),
         ));
     }
+    let url = raw.trim_end_matches('/');
     if !url.is_empty() {
         // https:// 后面必须有主机名
         let after_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or("");
