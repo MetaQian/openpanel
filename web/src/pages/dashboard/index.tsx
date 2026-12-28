@@ -8,6 +8,7 @@ import {
   Progress,
   Result,
   Row,
+  Segmented,
   Space,
   Statistic,
   Tag,
@@ -15,15 +16,94 @@ import {
   Typography,
 } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
+import { graphic } from 'echarts/core';
+import type { EChartsOption } from 'echarts';
 import dayjs from 'dayjs';
+import Chart from '../../components/Chart';
 import { dashboardApi } from '../../api/dashboard';
-import type { Overview } from '../../api/types';
+import type { HistoryResponse, Overview } from '../../api/types';
 import { formatBytes, formatUptime, usageStatus } from '../../utils/format';
+
+const C_CPU = '#3370ff';
+const C_MEM = '#2ea121';
+const C_LOAD = ['#fa8c16', '#ffa940', '#ffd591'];
+const C_RX = '#13c2c2';
+const C_TX = '#722ed1';
+
+function areaFill(color: string) {
+  return {
+    color: new graphic.LinearGradient(0, 0, 0, 1, [
+      { offset: 0, color: `${color}4d` },
+      { offset: 1, color: `${color}05` },
+    ]),
+  };
+}
+
+const AXIS_LABEL = { color: '#8a919f', fontSize: 11 };
+const AXIS_LINE = { lineStyle: { color: '#e5e6eb' } };
+const SPLIT_LINE = { lineStyle: { color: '#f2f3f5', type: 'dashed' as const } };
+const GRID = { left: 44, right: 14, top: 28, bottom: 24 };
+
+function timeAxis(range: string) {
+  return {
+    type: 'time' as const,
+    axisTick: { show: false },
+    axisLine: AXIS_LINE,
+    axisLabel: {
+      ...AXIS_LABEL,
+      hideOverlap: true,
+      formatter: (value: number) =>
+        dayjs(value).format(range === '24h' || range === '7d' ? 'MM-DD HH:mm' : 'HH:mm'),
+    },
+  };
+}
+
+function percentY() {
+  return { type: 'value' as const, min: 0, max: 100, axisLabel: AXIS_LABEL, axisLine: AXIS_LINE, axisTick: { show: false }, splitLine: SPLIT_LINE };
+}
+
+function line(
+  name: string,
+  data: [number, number][],
+  color: string,
+  withArea: boolean,
+) {
+  return {
+    name,
+    type: 'line' as const,
+    smooth: true,
+    showSymbol: false,
+    symbol: 'circle',
+    symbolSize: 6,
+    lineStyle: { width: 2, color },
+    itemStyle: { color },
+    areaStyle: withArea ? areaFill(color) : undefined,
+    emphasis: { focus: 'series' as const },
+    data,
+  };
+}
 
 export default function DashboardPage() {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<dayjs.Dayjs | null>(null);
+  const [range, setRange] = useState('1h');
+  const [hist, setHist] = useState<HistoryResponse | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const loadHist = () =>
+      dashboardApi
+        .history(range)
+        .then((d) => alive && setHist(d))
+        .catch(() => undefined);
+    loadHist();
+    const t = setInterval(loadHist, 20000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [range]);
 
   const load = useCallback(async () => {
     try {
@@ -72,6 +152,68 @@ export default function DashboardPage() {
   const topInterfaces = [...network.interfaces]
     .sort((a, b) => b.received + b.transmitted - (a.received + a.transmitted))
     .slice(0, 5);
+
+  const pts = hist?.points ?? [];
+  const cpuOption: EChartsOption = {
+    tooltip: { trigger: 'axis', valueFormatter: (v) => `${Number(v).toFixed(1)}%` },
+    grid: GRID,
+    xAxis: timeAxis(range),
+    yAxis: percentY(),
+    series: [line('CPU 使用率', pts.map((p) => [p.ts * 1000, +(p.cpu * 100).toFixed(2)]), C_CPU, true)],
+  };
+  const memOption: EChartsOption = {
+    tooltip: {
+      trigger: 'axis',
+      valueFormatter: (v) => `${Number(v).toFixed(1)}%`,
+    },
+    grid: GRID,
+    xAxis: timeAxis(range),
+    yAxis: percentY(),
+    series: [
+      line(
+        '内存使用率',
+        pts.map((p) => [
+          p.ts * 1000,
+          p.memTotal > 0 ? +((p.memUsed / p.memTotal) * 100).toFixed(2) : 0,
+        ]),
+        C_MEM,
+        true,
+      ),
+    ],
+  };
+  const loadOption: EChartsOption = {
+    tooltip: { trigger: 'axis' },
+    legend: { top: 0, right: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 3, textStyle: { color: '#646a73', fontSize: 11 } },
+    grid: { ...GRID, top: 30 },
+    xAxis: timeAxis(range),
+    yAxis: { type: 'value', min: 0, axisLabel: AXIS_LABEL, axisLine: AXIS_LINE, axisTick: { show: false }, splitLine: SPLIT_LINE },
+    series: [
+      line('1 分钟', pts.map((p) => [p.ts * 1000, +p.load1.toFixed(2)]), C_LOAD[0], false),
+      line('5 分钟', pts.map((p) => [p.ts * 1000, +p.load5.toFixed(2)]), C_LOAD[1], false),
+      line('15 分钟', pts.map((p) => [p.ts * 1000, +p.load15.toFixed(2)]), C_LOAD[2], false),
+    ],
+  };
+  const netOption: EChartsOption = {
+    tooltip: {
+      trigger: 'axis',
+      valueFormatter: (v) => `${formatBytes(Number(v))}/s`,
+    },
+    legend: { top: 0, right: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 3, textStyle: { color: '#646a73', fontSize: 11 } },
+    grid: { ...GRID, top: 30 },
+    xAxis: timeAxis(range),
+    yAxis: {
+      type: 'value',
+      min: 0,
+      axisLabel: { ...AXIS_LABEL, formatter: (v: number) => formatBytes(v) },
+      axisLine: AXIS_LINE,
+      axisTick: { show: false },
+      splitLine: SPLIT_LINE,
+    },
+    series: [
+      line('接收', pts.map((p) => [p.ts * 1000, Math.round(p.netRxRate)]), C_RX, true),
+      line('发送', pts.map((p) => [p.ts * 1000, Math.round(p.netTxRate)]), C_TX, true),
+    ],
+  };
 
   return (
     <div>
@@ -173,6 +315,42 @@ export default function DashboardPage() {
           </Card>
         </Col>
       </Row>
+
+      <Card
+        title="资源趋势"
+        style={{ marginTop: 16 }}
+        extra={
+          <Segmented
+            size="small"
+            value={range}
+            onChange={(v) => setRange(v as string)}
+            options={[
+              { label: '1 小时', value: '1h' },
+              { label: '6 小时', value: '6h' },
+              { label: '24 小时', value: '24h' },
+            ]}
+          />
+        }
+      >
+        <Row gutter={[24, 16]}>
+          <Col xs={24} lg={12}>
+            <div style={{ fontSize: 12, color: '#646a73', marginBottom: 4 }}>CPU 使用率（%）</div>
+            <Chart option={cpuOption} height={170} />
+          </Col>
+          <Col xs={24} lg={12}>
+            <div style={{ fontSize: 12, color: '#646a73', marginBottom: 4 }}>内存使用率（%）</div>
+            <Chart option={memOption} height={170} />
+          </Col>
+          <Col xs={24} lg={12}>
+            <div style={{ fontSize: 12, color: '#646a73', marginBottom: 4 }}>系统负载</div>
+            <Chart option={loadOption} height={170} />
+          </Col>
+          <Col xs={24} lg={12}>
+            <div style={{ fontSize: 12, color: '#646a73', marginBottom: 4 }}>网络速率</div>
+            <Chart option={netOption} height={170} />
+          </Col>
+        </Row>
+      </Card>
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} lg={14}>
