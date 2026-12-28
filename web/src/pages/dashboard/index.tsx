@@ -16,72 +16,18 @@ import {
   Typography,
 } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
-import { graphic } from 'echarts/core';
 import type { EChartsOption } from 'echarts';
 import dayjs from 'dayjs';
 import Chart from '../../components/Chart';
+import {
+  cpuTrendOption,
+  loadTrendOption,
+  memTrendOption,
+  netTrendOption,
+} from '../../components/trendCharts';
 import { dashboardApi } from '../../api/dashboard';
 import type { HistoryResponse, Overview } from '../../api/types';
 import { formatBytes, formatUptime, usageStatus } from '../../utils/format';
-
-const C_CPU = '#3370ff';
-const C_MEM = '#2ea121';
-const C_LOAD = ['#fa8c16', '#ffa940', '#ffd591'];
-const C_RX = '#13c2c2';
-const C_TX = '#722ed1';
-
-function areaFill(color: string) {
-  return {
-    color: new graphic.LinearGradient(0, 0, 0, 1, [
-      { offset: 0, color: `${color}4d` },
-      { offset: 1, color: `${color}05` },
-    ]),
-  };
-}
-
-const AXIS_LABEL = { color: '#8a919f', fontSize: 11 };
-const AXIS_LINE = { lineStyle: { color: '#e5e6eb' } };
-const SPLIT_LINE = { lineStyle: { color: '#f2f3f5', type: 'dashed' as const } };
-const GRID = { left: 44, right: 14, top: 28, bottom: 24 };
-
-function timeAxis(range: string) {
-  return {
-    type: 'time' as const,
-    axisTick: { show: false },
-    axisLine: AXIS_LINE,
-    axisLabel: {
-      ...AXIS_LABEL,
-      hideOverlap: true,
-      formatter: (value: number) =>
-        dayjs(value).format(range === '24h' || range === '7d' ? 'MM-DD HH:mm' : 'HH:mm'),
-    },
-  };
-}
-
-function percentY() {
-  return { type: 'value' as const, min: 0, max: 100, axisLabel: AXIS_LABEL, axisLine: AXIS_LINE, axisTick: { show: false }, splitLine: SPLIT_LINE };
-}
-
-function line(
-  name: string,
-  data: [number, number][],
-  color: string,
-  withArea: boolean,
-) {
-  return {
-    name,
-    type: 'line' as const,
-    smooth: true,
-    showSymbol: false,
-    symbol: 'circle',
-    symbolSize: 6,
-    lineStyle: { width: 2, color },
-    itemStyle: { color },
-    areaStyle: withArea ? areaFill(color) : undefined,
-    emphasis: { focus: 'series' as const },
-    data,
-  };
-}
 
 export default function DashboardPage() {
   const [data, setData] = useState<Overview | null>(null);
@@ -155,76 +101,10 @@ export default function DashboardPage() {
 
   const pts = hist?.points ?? [];
   const cores = data.cpu.cores || 1;
-  const cpuOption: EChartsOption = {
-    tooltip: { trigger: 'axis', valueFormatter: (v) => `${Number(v).toFixed(1)}%` },
-    grid: GRID,
-    xAxis: timeAxis(range),
-    // 多核累计口径：整机使用率 × 核数，可超过 100%
-    yAxis: {
-      type: 'value',
-      min: 0,
-      axisLabel: AXIS_LABEL,
-      axisLine: AXIS_LINE,
-      axisTick: { show: false },
-      splitLine: SPLIT_LINE,
-    },
-    series: [
-      line('CPU 使用率', pts.map((p) => [p.ts * 1000, +(p.cpu * cores).toFixed(1)]), C_CPU, true),
-    ],
-  };
-  const memOption: EChartsOption = {
-    tooltip: {
-      trigger: 'axis',
-      valueFormatter: (v) => `${Number(v).toFixed(1)}%`,
-    },
-    grid: GRID,
-    xAxis: timeAxis(range),
-    yAxis: percentY(),
-    series: [
-      line(
-        '内存使用率',
-        pts.map((p) => [
-          p.ts * 1000,
-          p.memTotal > 0 ? +((p.memUsed / p.memTotal) * 100).toFixed(2) : 0,
-        ]),
-        C_MEM,
-        true,
-      ),
-    ],
-  };
-  const loadOption: EChartsOption = {
-    tooltip: { trigger: 'axis' },
-    legend: { top: 0, right: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 3, textStyle: { color: '#646a73', fontSize: 11 } },
-    grid: { ...GRID, top: 30 },
-    xAxis: timeAxis(range),
-    yAxis: { type: 'value', min: 0, axisLabel: AXIS_LABEL, axisLine: AXIS_LINE, axisTick: { show: false }, splitLine: SPLIT_LINE },
-    series: [
-      line('1 分钟', pts.map((p) => [p.ts * 1000, +p.load1.toFixed(2)]), C_LOAD[0], false),
-      line('5 分钟', pts.map((p) => [p.ts * 1000, +p.load5.toFixed(2)]), C_LOAD[1], false),
-      line('15 分钟', pts.map((p) => [p.ts * 1000, +p.load15.toFixed(2)]), C_LOAD[2], false),
-    ],
-  };
-  const netOption: EChartsOption = {
-    tooltip: {
-      trigger: 'axis',
-      valueFormatter: (v) => `${formatBytes(Number(v))}/s`,
-    },
-    legend: { top: 0, right: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 3, textStyle: { color: '#646a73', fontSize: 11 } },
-    grid: { ...GRID, top: 30 },
-    xAxis: timeAxis(range),
-    yAxis: {
-      type: 'value',
-      min: 0,
-      axisLabel: { ...AXIS_LABEL, formatter: (v: number) => formatBytes(v) },
-      axisLine: AXIS_LINE,
-      axisTick: { show: false },
-      splitLine: SPLIT_LINE,
-    },
-    series: [
-      line('接收', pts.map((p) => [p.ts * 1000, Math.round(p.netRxRate)]), C_RX, true),
-      line('发送', pts.map((p) => [p.ts * 1000, Math.round(p.netTxRate)]), C_TX, true),
-    ],
-  };
+  const cpuOption: EChartsOption = cpuTrendOption(pts, cores, range);
+  const memOption: EChartsOption = memTrendOption(pts, range);
+  const loadOption: EChartsOption = loadTrendOption(pts, range);
+  const netOption: EChartsOption = netTrendOption(pts, range);
 
   return (
     <div>

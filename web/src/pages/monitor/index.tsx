@@ -4,9 +4,14 @@ import { ReloadOutlined } from '@ant-design/icons';
 import type { EChartsOption } from 'echarts';
 import dayjs from 'dayjs';
 import Chart from '../../components/Chart';
+import {
+  cpuTrendOption,
+  loadTrendOption,
+  memTrendOption,
+  netTrendOption,
+} from '../../components/trendCharts';
 import { dashboardApi } from '../../api/dashboard';
 import type { HistoryResponse } from '../../api/types';
-import { formatBytes } from '../../utils/format';
 
 const RANGES = [
   { label: '1 小时', value: '1h' },
@@ -74,93 +79,14 @@ export default function MonitorPage() {
 
   const points = data?.points ?? [];
 
+  // 与首页共用同一套趋势图样式/口径
   const cpuOption = useMemo<EChartsOption>(
-    () => ({
-      grid: baseGrid,
-      tooltip: { trigger: 'axis' },
-      xAxis: timeAxis(),
-      // 多核累计口径：整机使用率 × 核数，可超过 100%
-      yAxis: { type: 'value', min: 0, axisLabel: { formatter: '{value}%' } },
-      series: [
-        lineSeries(
-          'CPU 使用率',
-          points.map((p) => [p.ts * 1000, +(p.cpu * cores).toFixed(1)]),
-          '#1677ff',
-        ),
-      ],
-    }),
-    [points, cores],
+    () => cpuTrendOption(points, cores, range),
+    [points, cores, range],
   );
-
-  const memOption = useMemo<EChartsOption>(
-    () => ({
-      grid: baseGrid,
-      tooltip: {
-        trigger: 'axis',
-        formatter: (params: unknown) => {
-          const list = params as { value: [number, number] }[];
-          if (!list?.length) return '';
-          const [ts, percent] = list[0].value;
-          const point = points.find((p) => p.ts * 1000 === ts);
-          const used = point ? formatBytes(point.memUsed) : '-';
-          const total = point ? formatBytes(point.memTotal) : '-';
-          return `${dayjs(ts).format('MM-DD HH:mm:ss')}<br/>使用率 ${percent}%<br/>${used} / ${total}`;
-        },
-      },
-      xAxis: timeAxis(),
-      yAxis: { type: 'value', max: 100, axisLabel: { formatter: '{value}%' } },
-      series: [
-        lineSeries(
-          '内存使用率',
-          points.map((p) => [p.ts * 1000, p.memTotal > 0 ? Math.round((p.memUsed / p.memTotal) * 1000) / 10 : 0]),
-          '#52c41a',
-        ),
-      ],
-    }),
-    [points],
-  );
-
-  const loadOption = useMemo<EChartsOption>(
-    () => ({
-      grid: baseGrid,
-      tooltip: { trigger: 'axis' },
-      legend: { top: 0 },
-      xAxis: timeAxis(),
-      yAxis: { type: 'value' },
-      series: [
-        lineSeries('1 分钟', points.map((p) => [p.ts * 1000, Math.round(p.load1 * 100) / 100])),
-        lineSeries('5 分钟', points.map((p) => [p.ts * 1000, Math.round(p.load5 * 100) / 100])),
-        lineSeries('15 分钟', points.map((p) => [p.ts * 1000, Math.round(p.load15 * 100) / 100])),
-      ],
-    }),
-    [points],
-  );
-
-  const netOption = useMemo<EChartsOption>(
-    () => ({
-      grid: baseGrid,
-      tooltip: {
-        trigger: 'axis',
-        valueFormatter: (value: unknown) => `${Math.round(Number(value) * 100) / 100} MB/s`,
-      },
-      legend: { top: 0 },
-      xAxis: timeAxis(),
-      yAxis: { type: 'value', axisLabel: { formatter: '{value} MB/s' } },
-      series: [
-        lineSeries(
-          '接收',
-          points.map((p) => [p.ts * 1000, Math.round((p.netRxRate / 1024 / 1024) * 10000) / 10000]),
-          '#1677ff',
-        ),
-        lineSeries(
-          '发送',
-          points.map((p) => [p.ts * 1000, Math.round((p.netTxRate / 1024 / 1024) * 10000) / 10000]),
-          '#fa8c16',
-        ),
-      ],
-    }),
-    [points],
-  );
+  const memOption = useMemo<EChartsOption>(() => memTrendOption(points, range), [points, range]);
+  const loadOption = useMemo<EChartsOption>(() => loadTrendOption(points, range), [points, range]);
+  const netOption = useMemo<EChartsOption>(() => netTrendOption(points, range), [points, range]);
 
   const diskOption = useMemo<EChartsOption>(
     () => ({
