@@ -93,7 +93,11 @@ pub async fn set_apps_registry(
         Err(e) => Ok(Json(RegistryDto {
             url: url.to_string(),
             synced: false,
-            error: Some(e.to_string()),
+            // 暴露同步失败的具体原因（仅认证后的管理接口）
+            error: Some(match &e {
+                AppError::Internal(src) => src.to_string(),
+                other => other.to_string(),
+            }),
         })),
     }
 }
