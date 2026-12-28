@@ -51,14 +51,6 @@ export default function MonitorPage() {
   const [range, setRange] = useState('24h');
   const [data, setData] = useState<HistoryResponse | null>(null);
   const [loading, setLoading] = useState(false);
-  const [cores, setCores] = useState(1);
-
-  useEffect(() => {
-    dashboardApi
-      .overview()
-      .then((o) => setCores(o.cpu.cores || 1))
-      .catch(() => undefined);
-  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -81,8 +73,8 @@ export default function MonitorPage() {
 
   // 与首页共用同一套趋势图样式/口径
   const cpuOption = useMemo<EChartsOption>(
-    () => cpuTrendOption(points, cores, range),
-    [points, cores, range],
+    () => cpuTrendOption(points, range),
+    [points, range],
   );
   const memOption = useMemo<EChartsOption>(() => memTrendOption(points, range), [points, range]);
   const loadOption = useMemo<EChartsOption>(() => loadTrendOption(points, range), [points, range]);

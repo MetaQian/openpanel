@@ -100,8 +100,7 @@ export default function DashboardPage() {
     .slice(0, 5);
 
   const pts = hist?.points ?? [];
-  const cores = data.cpu.cores || 1;
-  const cpuOption: EChartsOption = cpuTrendOption(pts, cores, range);
+  const cpuOption: EChartsOption = cpuTrendOption(pts, range);
   const memOption: EChartsOption = memTrendOption(pts, range);
   const loadOption: EChartsOption = loadTrendOption(pts, range);
   const netOption: EChartsOption = netTrendOption(pts, range);
@@ -225,9 +224,7 @@ export default function DashboardPage() {
       >
         <Row gutter={[24, 16]}>
           <Col xs={24} lg={12}>
-            <div style={{ fontSize: 12, color: '#646a73', marginBottom: 4 }}>
-              CPU 使用率（%，{cores} 核累计）
-            </div>
+            <div style={{ fontSize: 12, color: '#646a73', marginBottom: 4 }}>CPU 使用率（%）</div>
             <Chart option={cpuOption} height={170} />
           </Col>
           <Col xs={24} lg={12}>

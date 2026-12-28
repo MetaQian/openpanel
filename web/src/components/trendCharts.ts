@@ -88,15 +88,15 @@ const LEGEND = {
   textStyle: { color: '#646a73', fontSize: 11 },
 };
 
-/** CPU：多核累计口径（整机使用率 × 核数），可超 100% */
-export function cpuTrendOption(pts: HistoryPoint[], cores: number, range: string): EChartsOption {
+/** CPU：整机使用率 0-100%，Y 轴固定 100 避免切换范围时轴跳动 */
+export function cpuTrendOption(pts: HistoryPoint[], range: string): EChartsOption {
   return {
     tooltip: { trigger: 'axis', valueFormatter: (v) => `${Number(v).toFixed(1)}%` },
     grid: TREND_GRID,
     xAxis: trendTimeAxis(range),
-    yAxis: autoY(),
+    yAxis: percentY(),
     series: [
-      line('CPU 使用率', pts.map((p) => [p.ts * 1000, +(p.cpu * cores).toFixed(1)]), C_CPU, true),
+      line('CPU 使用率', pts.map((p) => [p.ts * 1000, +p.cpu.toFixed(1)]), C_CPU, true),
     ],
   };
 }
