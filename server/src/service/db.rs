@@ -14,6 +14,24 @@ pub struct DbService {
     data_dir: PathBuf,
 }
 
+/// 解析 SHOW GRANTS 输出中的授权库名
+fn parse_grant_lines(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        // 形如 GRANT ALL PRIVILEGES ON `db`.* TO `u`@`h`
+        if let Some(pos) = line.find(" ON `") {
+            let rest = &line[pos + 5..];
+            if let Some(end) = rest.find('`') {
+                let db = &rest[..end];
+                if db != "*" && !out.iter().any(|d| d == db) {
+                    out.push(db.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
 /// redis-cli 参数：有密码时带 -a
 fn redis_cli_args<'a>(pass: &'a str, cmd: &[&'a str]) -> Vec<&'a str> {
     let mut args = vec!["redis-cli"];
@@ -248,7 +266,7 @@ impl DbService {
                         ],
                     )
                     .await?;
-                Ok(text
+                let pairs: Vec<(String, String)> = text
                     .lines()
                     .filter_map(|l| {
                         let mut it = l.split('\t');
@@ -257,14 +275,35 @@ impl DbService {
                         if user.is_empty() {
                             None
                         } else {
-                            Some(DbAccountDto {
-                                name: user,
-                                host: Some(host),
-                                detail: None,
-                            })
+                            Some((user, host))
                         }
                     })
-                    .collect())
+                    .collect();
+                let mut out = Vec::new();
+                for (user, host) in pairs {
+                    let grants_text = self
+                        .docker_exec(
+                            &inst.container_name,
+                            &[
+                                "mysql",
+                                "-uroot",
+                                &format!("-p{pass}"),
+                                "-N",
+                                "-B",
+                                "-e",
+                                &format!("SHOW GRANTS FOR `{user}`@`{host}`"),
+                            ],
+                        )
+                        .await
+                        .unwrap_or_default();
+                    out.push(DbAccountDto {
+                        name: user,
+                        host: Some(host),
+                        detail: None,
+                        grants: parse_grant_lines(&grants_text),
+                    });
+                }
+                Ok(out)
             }
             "postgres" => {
                 let text = self
@@ -286,6 +325,7 @@ impl DbService {
                         name: l.trim().to_string(),
                         host: None,
                         detail: None,
+                        grants: vec![],
                     })
                     .collect())
             }
@@ -313,6 +353,7 @@ impl DbService {
                             name,
                             host: None,
                             detail: Some(rest),
+                            grants: vec![],
                         })
                     })
                     .collect())
@@ -446,20 +487,7 @@ impl DbService {
                 ],
             )
             .await?;
-        let mut out = Vec::new();
-        for line in text.lines() {
-            // 形如 GRANT ALL PRIVILEGES ON `db`.* TO `u`@`h`
-            if let Some(pos) = line.find(" ON `") {
-                let rest = &line[pos + 5..];
-                if let Some(end) = rest.find('`') {
-                    let db = &rest[..end];
-                    if db != "*" && !out.iter().any(|d| d == db) {
-                        out.push(db.to_string());
-                    }
-                }
-            }
-        }
-        Ok(out)
+        Ok(parse_grant_lines(&text))
     }
 
     /// 修改账号：重置密码；mysql 可选同步授权库（diff GRANT/REVOKE）

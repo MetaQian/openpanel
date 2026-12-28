@@ -412,6 +412,22 @@ function ManageDrawer({
                 width: 140,
                 render: (v: string | null) => v ?? '-',
               },
+              {
+                title: '授权库',
+                dataIndex: 'grants',
+                render: (v: string[]) =>
+                  v && v.length ? (
+                    <Space size={4} wrap>
+                      {v.map((g) => (
+                        <Tag key={g} color="blue">
+                          {g}
+                        </Tag>
+                      ))}
+                    </Space>
+                  ) : (
+                    '-'
+                  ),
+              },
               ...(instance.engine === 'redis'
                 ? [
                     {

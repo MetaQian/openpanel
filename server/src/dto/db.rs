@@ -55,6 +55,9 @@ pub struct DbAccountDto {
     pub host: Option<String>,
     /// 附加信息（redis 的 ACL 配置摘要）
     pub detail: Option<String>,
+    /// 已授权的库（mysql 解析自 SHOW GRANTS）
+    #[serde(default)]
+    pub grants: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]

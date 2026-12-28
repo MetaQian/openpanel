@@ -458,6 +458,7 @@ export interface DbAccount {
   name: string;
   host: string | null;
   detail?: string | null;
+  grants: string[];
 }
 
 /** 网站 */
