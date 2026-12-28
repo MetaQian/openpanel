@@ -11,6 +11,7 @@ pub mod appstore;
 pub mod compose;
 pub mod cron;
 pub mod docker;
+pub mod db;
 pub mod firewall;
 pub mod guide;
 pub mod logs;
@@ -151,6 +152,18 @@ pub fn router(state: AppState) -> Router {
                 .route("/config", get(docker::daemon_config).post(docker::save_daemon_config))
                 .route("/config/raw", get(docker::daemon_raw).post(docker::save_daemon_raw))
                 .route("/config/restart", post(docker::restart_docker))
+        .route(
+            "/databases",
+            get(db::instances),
+        )
+        .route("/databases/{id}/dbs", get(db::list_dbs).post(db::create_db))
+        .route("/databases/{id}/dbs/{name}", axum::routing::delete(db::drop_db))
+        .route("/databases/{id}/backup", post(db::backup))
+        .route("/databases/{id}/backups", get(db::list_backups))
+        .route(
+            "/databases/{id}/backups/{name}/download",
+            get(db::download_backup),
+        )
                 .route("/containers", get(docker::containers))
                 .route("/containers/{id}/action", post(docker::action))
                 .route("/containers/{id}/logs", get(docker::logs))

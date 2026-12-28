@@ -21,6 +21,7 @@ import NetworksPage from './pages/container/networks';
 import VolumesPage from './pages/container/volumes';
 import ComposePage from './pages/container/compose';
 import ContainerConfigPage from './pages/container/config';
+import DatabasePage from './pages/database';
 import CronJobPage from './pages/cronjob';
 import TerminalPage from './pages/container/terminal';
 import SitesPage from './pages/website/sites';
@@ -79,6 +80,7 @@ export default function App() {
         <Route path="container/images" element={<ImagesPage />} />
         <Route path="container/networks" element={<NetworksPage />} />
         <Route path="container/config" element={<ContainerConfigPage />} />
+        <Route path="database" element={<DatabasePage />} />
         <Route path="container/volumes" element={<VolumesPage />} />
         <Route path="container/compose" element={<ComposePage />} />
         <Route path="container/terminal" element={<TerminalPage />} />

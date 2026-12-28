@@ -1,0 +1,87 @@
+use axum::extract::{Path, State};
+use axum::Json;
+use axum::response::IntoResponse;
+use tokio_util::io::ReaderStream;
+
+use crate::dto::{DbBackupDto, DbCreateRequest, DbInfoDto, DbInstanceDto};
+use crate::error::{AppError, AppResult};
+use crate::middleware::auth::AuthUser;
+use crate::state::AppState;
+
+/// GET /api/v1/databases —— 本地数据库实例列表
+pub async fn instances(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> AppResult<Json<Vec<DbInstanceDto>>> {
+    Ok(Json(state.dbs.instances().await?))
+}
+
+/// GET /api/v1/databases/{id}/dbs —— 库列表 / keyspace
+pub async fn list_dbs(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<Vec<DbInfoDto>>> {
+    Ok(Json(state.dbs.list_dbs(&id).await?))
+}
+
+/// POST /api/v1/databases/{id}/dbs —— 创建数据库
+pub async fn create_db(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(id): Path<String>,
+    Json(req): Json<DbCreateRequest>,
+) -> AppResult<Json<()>> {
+    state.dbs.create_db(&id, &req.name).await?;
+    Ok(Json(()))
+}
+
+/// DELETE /api/v1/databases/{id}/dbs/{name} —— 删除数据库
+pub async fn drop_db(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path((id, name)): Path<(String, String)>,
+) -> AppResult<Json<()>> {
+    state.dbs.drop_db(&id, &name).await?;
+    Ok(Json(()))
+}
+
+/// POST /api/v1/databases/{id}/backup —— 创建备份
+pub async fn backup(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<DbBackupDto>> {
+    Ok(Json(state.dbs.backup(&id).await?))
+}
+
+/// GET /api/v1/databases/{id}/backups —— 备份列表
+pub async fn list_backups(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<Json<Vec<DbBackupDto>>> {
+    Ok(Json(state.dbs.list_backups(&id).await?))
+}
+
+/// GET /api/v1/databases/{id}/backups/{name}/download —— 下载备份
+pub async fn download_backup(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path((id, name)): Path<(String, String)>,
+) -> AppResult<axum::response::Response> {
+    let file = state.dbs.backup_path(&id, &name).await?;
+    let file = tokio::fs::File::open(&file)
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("打开备份失败: {e}")))?;
+    let stream = ReaderStream::new(file);
+    let body = axum::body::Body::from_stream(stream);
+    Ok((
+        [(
+            axum::http::header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{name}\""),
+        )],
+        body,
+    )
+        .into_response())
+}

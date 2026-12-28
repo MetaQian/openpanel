@@ -45,6 +45,7 @@ export const menuItems: MenuItem[] = [
       { key: '/container/config', label: '配置' },
     ],
   },
+  { key: '/database', icon: <DatabaseOutlined />, label: '数据库' },
   {
     key: '/website',
     icon: <GlobalOutlined />,

@@ -431,6 +431,29 @@ export interface DockerDaemonConfig {
   daemonJsonPath: string;
 }
 
+/** 本地数据库实例 */
+export interface DbInstance {
+  containerId: string;
+  containerName: string;
+  engine: string;
+  version: string;
+  status: string;
+  hostPort: number | null;
+  rootPassword: string | null;
+}
+
+export interface DbInfo {
+  name: string;
+  system: boolean;
+  detail: string | null;
+}
+
+export interface DbBackup {
+  name: string;
+  size: number;
+  createdAt: string;
+}
+
 /** 网站 */
 export interface Website {
   id: number;

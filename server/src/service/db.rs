@@ -1,0 +1,408 @@
+use std::path::{Path, PathBuf};
+
+use bollard::query_parameters::ListContainersOptions;
+
+use crate::dto::{DbBackupDto, DbInfoDto, DbInstanceDto};
+use crate::error::{AppError, AppResult};
+use crate::service::docker::DockerService;
+
+pub struct DbService {
+    docker: std::sync::Arc<DockerService>,
+    data_dir: PathBuf,
+}
+
+impl DbService {
+    pub fn new(docker: std::sync::Arc<DockerService>, data_dir: PathBuf) -> Self {
+        Self { docker, data_dir }
+    }
+
+    fn engine_of(image: &str) -> Option<&'static str> {
+        let base = image
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .to_lowercase();
+        match base.as_str() {
+            "mysql" | "mariadb" | "percona" => Some("mysql"),
+            "postgres" => Some("postgres"),
+            "redis" | "valkey" => Some("redis"),
+            "mongo" => Some("mongodb"),
+            _ => None,
+        }
+    }
+
+    fn engine_port(engine: &str) -> u16 {
+        match engine {
+            "mysql" => 3306,
+            "postgres" => 5432,
+            "redis" => 6379,
+            _ => 27017,
+        }
+    }
+
+    fn backup_root(&self, container_id: &str) -> PathBuf {
+        self.data_dir
+            .join("db-backups")
+            .join(&container_id.chars().take(12).collect::<String>())
+    }
+
+    async fn docker_exec(&self, container: &str, args: &[&str]) -> AppResult<String> {
+        let mut cmd = tokio::process::Command::new("docker");
+        cmd.arg("exec").arg(container);
+        cmd.args(args);
+        let out = cmd
+            .output()
+            .await
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("docker exec 失败: {e}")))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(AppError::BadRequest(if err.is_empty() {
+                format!("命令执行失败: {}", args.join(" "))
+            } else {
+                err
+            }));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+    }
+
+    /// 容器 env 中取 root 密码
+    async fn root_password(&self, container: &str) -> Option<String> {
+        let out = tokio::process::Command::new("docker")
+            .args(["inspect", "--format", "{{json .Config.Env}}", container])
+            .output()
+            .await
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let envs: Vec<String> = serde_json::from_slice(out.stdout.as_slice()).ok()?;
+        for e in envs {
+            for key in ["MYSQL_ROOT_PASSWORD=", "POSTGRES_PASSWORD=", "MONGO_INITDB_ROOT_PASSWORD="] {
+                if let Some(v) = e.strip_prefix(key) {
+                    if !v.is_empty() {
+                        return Some(v.to_string());
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// 发现运行中的数据库实例
+    pub async fn instances(&self) -> AppResult<Vec<DbInstanceDto>> {
+        let list = self
+            .docker
+            .client()
+            .list_containers(Some(ListContainersOptions {
+                all: false,
+                ..Default::default()
+            }))
+            .await
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("docker 不可用: {e}")))?;
+
+        let mut out = Vec::new();
+        for c in &list {
+            let image = c.image.clone().unwrap_or_default();
+            let Some(engine) = Self::engine_of(&image) else {
+                continue;
+            };
+            let id = c.id.clone().unwrap_or_default();
+            let name = c
+                .names
+                .clone()
+                .and_then(|n| n.first().cloned())
+                .unwrap_or_default()
+                .trim_start_matches('/')
+                .to_string();
+            let host_port = c
+                .ports
+                .clone()
+                .and_then(|ports| {
+                    ports.into_iter().find_map(|p| {
+                        (p.public_port.is_some()
+                            && p.private_port == Self::engine_port(engine))
+                        .then(|| p.public_port.unwrap_or(0))
+                    })
+                });
+            let version = image.split(':').nth(1).unwrap_or("latest").to_string();
+            let root_password = self.root_password(&id).await;
+            out.push(DbInstanceDto {
+                container_id: id.chars().take(12).collect(),
+                container_name: name,
+                engine: engine.to_string(),
+                version,
+                status: match c.state {
+                    Some(bollard::models::ContainerSummaryStateEnum::RUNNING) => {
+                        "running".to_string()
+                    }
+                    _ => "stopped".to_string(),
+                },
+                host_port,
+                root_password,
+            });
+        }
+        Ok(out)
+    }
+
+    fn validate_name(name: &str) -> AppResult<()> {
+        if name.is_empty()
+            || name.len() > 64
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return Err(AppError::BadRequest(
+                "数据库名仅支持字母/数字/_/-（不超过 64 位）".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn find_instance(&self, container_id: &str) -> AppResult<DbInstanceDto> {
+        self.instances()
+            .await?
+            .into_iter()
+            .find(|i| i.container_id == container_id || i.container_name == container_id)
+            .ok_or_else(|| AppError::BadRequest("数据库实例不存在".into()))
+    }
+
+    /// 库列表 / keyspace
+    pub async fn list_dbs(&self, container: &str) -> AppResult<Vec<DbInfoDto>> {
+        let inst = self.find_instance(container).await?;
+        let pass = inst.root_password.unwrap_or_default();
+        match inst.engine.as_str() {
+            "mysql" => {
+                let text = self
+                    .docker_exec(
+                        &inst.container_name,
+                        &["mysql", "-uroot", &format!("-p{pass}"), "-N", "-B", "-e", "SHOW DATABASES"],
+                    )
+                    .await?;
+                Ok(text
+                    .lines()
+                    .map(|l| l.trim().to_string())
+                    .filter(|l| !l.is_empty())
+                    .map(|l| DbInfoDto {
+                        system: matches!(l.as_str(), "information_schema" | "mysql" | "performance_schema" | "sys"),
+                        name: l,
+                        detail: None,
+                    })
+                    .collect())
+            }
+            "postgres" => {
+                let text = self
+                    .docker_exec(
+                        &inst.container_name,
+                        &["psql", "-U", "postgres", "-Atc", "SELECT datname FROM pg_database WHERE NOT datistemplate"],
+                    )
+                    .await?;
+                Ok(text
+                    .lines()
+                    .map(|l| DbInfoDto {
+                        name: l.trim().to_string(),
+                        system: l.trim() == "postgres",
+                        detail: None,
+                    })
+                    .filter(|d| !d.name.is_empty())
+                    .collect())
+            }
+            "redis" => {
+                let text = self
+                    .docker_exec(&inst.container_name, &["redis-cli", "INFO", "keyspace"])
+                    .await?;
+                let mut out = Vec::new();
+                for line in text.lines() {
+                    // 形如 db0:keys=3,expires=0,avg_ttl=0
+                    if let Some(rest) = line.strip_prefix("db") {
+                        let (idx, kv) = rest.split_once(':').unwrap_or((rest, ""));
+                        let keys = kv
+                            .split(',')
+                            .find_map(|p| p.strip_prefix("keys="))
+                            .unwrap_or("0");
+                        out.push(DbInfoDto {
+                            name: format!("db{idx}"),
+                            system: false,
+                            detail: Some(format!("{keys} keys")),
+                        });
+                    }
+                }
+                Ok(out)
+            }
+            _ => Err(AppError::BadRequest("该引擎暂不支持库管理".into())),
+        }
+    }
+
+    /// 创建数据库（redis 不适用）
+    pub async fn create_db(&self, container: &str, name: &str) -> AppResult<()> {
+        Self::validate_name(name)?;
+        let inst = self.find_instance(container).await?;
+        let pass = inst.root_password.unwrap_or_default();
+        match inst.engine.as_str() {
+            "mysql" => {
+                self.docker_exec(
+                    &inst.container_name,
+                    &[
+                        "mysql",
+                        "-uroot",
+                        &format!("-p{pass}"),
+                        "-e",
+                        &format!(
+                            "CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+                        ),
+                    ],
+                )
+                .await?;
+            }
+            "postgres" => {
+                self.docker_exec(
+                    &inst.container_name,
+                    &["psql", "-U", "postgres", "-Atc", &format!("CREATE DATABASE \"{name}\"")],
+                )
+                .await?;
+            }
+            _ => return Err(AppError::BadRequest("该引擎不支持创建数据库".into())),
+        }
+        Ok(())
+    }
+
+    /// 删除数据库
+    pub async fn drop_db(&self, container: &str, name: &str) -> AppResult<()> {
+        Self::validate_name(name)?;
+        let inst = self.find_instance(container).await?;
+        let pass = inst.root_password.unwrap_or_default();
+        match inst.engine.as_str() {
+            "mysql" => {
+                self.docker_exec(
+                    &inst.container_name,
+                    &["mysql", "-uroot", &format!("-p{pass}"), "-e", &format!("DROP DATABASE IF EXISTS `{name}`")],
+                )
+                .await?;
+            }
+            "postgres" => {
+                self.docker_exec(
+                    &inst.container_name,
+                    &["psql", "-U", "postgres", "-Atc", &format!("DROP DATABASE IF EXISTS \"{name}\"")],
+                )
+                .await?;
+            }
+            _ => return Err(AppError::BadRequest("该引擎不支持删除数据库".into())),
+        }
+        Ok(())
+    }
+
+    /// 创建备份（mysql: mysqldump / postgres: pg_dumpall / redis: BGSAVE + docker cp rdb）
+    pub async fn backup(&self, container: &str) -> AppResult<DbBackupDto> {
+        let inst = self.find_instance(container).await?;
+        let dir = self.backup_root(&inst.container_id);
+        tokio::fs::create_dir_all(&dir).await?;
+        let ts = chrono::Utc::now().format("%Y%m%d-%H%M%S").to_string();
+        let pass = inst.root_password.unwrap_or_default();
+        match inst.engine.as_str() {
+            "mysql" => {
+                let dump = self
+                    .docker_exec(
+                        &inst.container_name,
+                        &["mysqldump", "-uroot", &format!("-p{pass}"), "--all-databases", "--single-transaction"],
+                    )
+                    .await?;
+                let file = dir.join(format!("{ts}.sql"));
+                tokio::fs::write(&file, dump).await?;
+                self.stat_backup(&file).await
+            }
+            "postgres" => {
+                let dump = self
+                    .docker_exec(&inst.container_name, &["pg_dumpall", "-U", "postgres"])
+                    .await?;
+                let file = dir.join(format!("{ts}.sql"));
+                tokio::fs::write(&file, dump).await?;
+                self.stat_backup(&file).await
+            }
+            "redis" => {
+                self.docker_exec(&inst.container_name, &["redis-cli", "BGSAVE"])
+                    .await?;
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                let file = dir.join(format!("{ts}.rdb"));
+                let out = tokio::process::Command::new("docker")
+                    .args([
+                        "cp",
+                        &format!("{}:/data/dump.rdb", inst.container_name),
+                        file.to_string_lossy().as_ref(),
+                    ])
+                    .output()
+                    .await
+                    .map_err(|e| AppError::Internal(anyhow::anyhow!("docker cp 失败: {e}")))?;
+                if !out.status.success() {
+                    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    return Err(AppError::BadRequest(if err.is_empty() {
+                        "RDB 拷贝失败".into()
+                    } else {
+                        err
+                    }));
+                }
+                self.stat_backup(&file).await
+            }
+            _ => Err(AppError::BadRequest("该引擎暂不支持备份".into())),
+        }
+    }
+
+    async fn stat_backup(&self, file: &Path) -> AppResult<DbBackupDto> {
+        let meta = tokio::fs::metadata(file).await?;
+        Ok(DbBackupDto {
+            name: file
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            size: meta.len(),
+            created_at: file
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default(),
+        })
+    }
+
+    /// 备份列表
+    pub async fn list_backups(&self, container: &str) -> AppResult<Vec<DbBackupDto>> {
+        let inst = self.find_instance(container).await?;
+        let dir = self.backup_root(&inst.container_id);
+        let mut out = Vec::new();
+        let mut rd = match tokio::fs::read_dir(&dir).await {
+            Ok(rd) => rd,
+            Err(_) => return Ok(out),
+        };
+        while let Some(ent) = rd.next_entry().await? {
+            let path = ent.path();
+            if !path.is_file() {
+                continue;
+            }
+            let meta = ent.metadata().await?;
+            let name = ent.file_name().to_string_lossy().to_string();
+            out.push(DbBackupDto {
+                name: name.clone(),
+                size: meta.len(),
+                created_at: name,
+            });
+        }
+        out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        Ok(out)
+    }
+
+    /// 备份文件路径（下载用，校验文件名防穿越）
+    pub async fn backup_path(&self, container: &str, name: &str) -> AppResult<PathBuf> {
+        if !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
+            || name.contains("..")
+        {
+            return Err(AppError::BadRequest("非法备份文件名".into()));
+        }
+        let inst = self.find_instance(container).await?;
+        let file = self.backup_root(&inst.container_id).join(name);
+        if !file.is_file() {
+            return Err(AppError::BadRequest("备份文件不存在".into()));
+        }
+        Ok(file)
+    }
+}

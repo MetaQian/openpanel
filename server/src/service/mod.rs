@@ -4,6 +4,7 @@ pub mod archive;
 pub mod compose;
 pub mod cron;
 pub mod docker;
+pub mod db;
 pub mod files;
 pub mod firewall;
 pub mod guide;

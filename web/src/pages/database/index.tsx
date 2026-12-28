@@ -1,0 +1,364 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Button,
+  Card,
+  Drawer,
+  Empty,
+  Input,
+  Popconfirm,
+  Space,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+  message,
+} from 'antd';
+import type { TableProps } from 'antd';
+import {
+  CopyOutlined,
+  DownloadOutlined,
+  EyeInvisibleOutlined,
+  EyeOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SaveOutlined,
+} from '@ant-design/icons';
+import { dbApi } from '../../api/db';
+import type { DbBackup, DbInfo, DbInstance } from '../../api/types';
+import { formatBytes } from '../../utils/format';
+
+const ENGINE_COLOR: Record<string, string> = {
+  mysql: 'orange',
+  postgres: 'blue',
+  redis: 'red',
+  mongodb: 'green',
+};
+
+const ENGINE_LABEL: Record<string, string> = {
+  mysql: 'MySQL',
+  postgres: 'PostgreSQL',
+  redis: 'Redis',
+  mongodb: 'MongoDB',
+};
+
+function ManageDrawer({
+  instance,
+  onClose,
+}: {
+  instance: DbInstance;
+  onClose: () => void;
+}) {
+  const [dbs, setDbs] = useState<DbInfo[]>([]);
+  const [backups, setBackups] = useState<DbBackup[]>([]);
+  const [newName, setNewName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [showPwd, setShowPwd] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [d, b] = await Promise.all([
+        dbApi.listDbs(instance.containerId),
+        dbApi.backups(instance.containerId),
+      ]);
+      setDbs(d);
+      setBackups(b);
+    } catch {
+      // 已提示
+    }
+  }, [instance.containerId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const create = async () => {
+    const name = newName.trim();
+    if (!name) return;
+    setBusy(true);
+    try {
+      await dbApi.createDb(instance.containerId, name);
+      message.success(`数据库 ${name} 已创建`);
+      setNewName('');
+      void load();
+    } catch {
+      // 已提示
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const drop = async (name: string) => {
+    setBusy(true);
+    try {
+      await dbApi.dropDb(instance.containerId, name);
+      message.success(`数据库 ${name} 已删除`);
+      void load();
+    } catch {
+      // 已提示
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const backup = async () => {
+    setBusy(true);
+    try {
+      const b = await dbApi.backup(instance.containerId);
+      message.success(`备份完成：${b.name}`);
+      void load();
+    } catch {
+      // 已提示
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const dbColumns: TableProps<DbInfo>['columns'] = [
+    {
+      title: '数据库',
+      dataIndex: 'name',
+      render: (v: string, row) => (
+        <Space>
+          <strong>{v}</strong>
+          {row.system && <Tag>系统</Tag>}
+        </Space>
+      ),
+    },
+    { title: '信息', dataIndex: 'detail', render: (v: string | null) => v ?? '-' },
+    {
+      title: '',
+      key: 'op',
+      width: 90,
+      render: (_, row) =>
+        row.system || instance.engine === 'redis' ? null : (
+          <Popconfirm
+            title={`删除数据库 ${row.name}？`}
+            description="此操作不可恢复"
+            onConfirm={() => void drop(row.name)}
+          >
+            <Button danger size="small" loading={busy}>
+              删除
+            </Button>
+          </Popconfirm>
+        ),
+    },
+  ];
+
+  return (
+    <Drawer
+      title={`${ENGINE_LABEL[instance.engine] ?? instance.engine} · ${instance.containerName}`}
+      width={720}
+      open
+      onClose={onClose}
+      destroyOnHidden
+    >
+      {instance.rootPassword && (
+        <Card size="small" style={{ marginBottom: 16 }}>
+          <Space>
+            <Typography.Text type="secondary">root 密码</Typography.Text>
+            <Input
+              style={{ width: 260 }}
+              value={showPwd ? instance.rootPassword : '••••••••'}
+              readOnly
+            />
+            <Button
+              icon={showPwd ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+              onClick={() => setShowPwd((v) => !v)}
+            />
+            <Button
+              icon={<CopyOutlined />}
+              onClick={() => {
+                void navigator.clipboard.writeText(instance.rootPassword ?? '');
+                message.success('密码已复制');
+              }}
+            />
+          </Space>
+        </Card>
+      )}
+
+      <Card
+        size="small"
+        title={instance.engine === 'redis' ? 'Keyspace' : '数据库列表'}
+        extra={
+          instance.engine !== 'redis' && (
+            <Space>
+              <Input
+                style={{ width: 180 }}
+                placeholder="新数据库名"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                onPressEnter={() => void create()}
+              />
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                loading={busy}
+                onClick={() => void create()}
+              >
+                创建
+              </Button>
+            </Space>
+          )
+        }
+      >
+        <Table
+          rowKey="name"
+          size="small"
+          columns={dbColumns}
+          dataSource={dbs}
+          pagination={false}
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无" /> }}
+        />
+      </Card>
+
+      <Card
+        size="small"
+        title="备份"
+        style={{ marginTop: 16 }}
+        extra={
+          <Button icon={<SaveOutlined />} loading={busy} onClick={() => void backup()}>
+            立即备份
+          </Button>
+        }
+      >
+        <Table
+          rowKey="name"
+          size="small"
+          dataSource={backups}
+          pagination={false}
+          columns={[
+            { title: '文件', dataIndex: 'name' },
+            { title: '大小', dataIndex: 'size', width: 100, render: (v: number) => formatBytes(v) },
+            {
+              title: '',
+              key: 'op',
+              width: 90,
+              render: (_, row) => (
+                <Button
+                  size="small"
+                  icon={<DownloadOutlined />}
+                  onClick={() => void dbApi.download(instance.containerId, row.name)}
+                >
+                  下载
+                </Button>
+              ),
+            },
+          ]}
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无备份" /> }}
+        />
+      </Card>
+    </Drawer>
+  );
+}
+
+export default function DatabasePage() {
+  const [instances, setInstances] = useState<DbInstance[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [manage, setManage] = useState<DbInstance | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setInstances(await dbApi.instances());
+    } catch {
+      // 已提示
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), 10000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  return (
+    <div>
+      <div className="page-header">
+        <Typography.Title level={4} style={{ margin: 0 }}>
+          数据库
+        </Typography.Title>
+        <Space>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            自动发现运行中的 MySQL / PostgreSQL / Redis / MongoDB 容器
+          </Typography.Text>
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+            刷新
+          </Button>
+        </Space>
+      </div>
+
+      {instances.length === 0 && !loading ? (
+        <Card>
+          <Empty description="暂无运行中的数据库实例">
+            <Typography.Text type="secondary">
+              可在「应用商店」安装 MySQL / PostgreSQL / Redis 等应用后回到本页管理
+            </Typography.Text>
+          </Empty>
+        </Card>
+      ) : (
+        <Card>
+          <Table
+            rowKey="containerId"
+            loading={loading}
+            dataSource={instances}
+            pagination={false}
+            columns={[
+              {
+                title: '引擎',
+                dataIndex: 'engine',
+                render: (v: string) => <Tag color={ENGINE_COLOR[v] ?? 'default'}>{ENGINE_LABEL[v] ?? v}</Tag>,
+              },
+              { title: '容器', dataIndex: 'containerName' },
+              {
+                title: '状态',
+                dataIndex: 'status',
+                render: (v: string) => (
+                  <Tag color={v === 'running' ? 'green' : 'default'}>{v === 'running' ? '运行中' : v}</Tag>
+                ),
+              },
+              { title: '版本', dataIndex: 'version' },
+              {
+                title: '端口',
+                dataIndex: 'hostPort',
+                render: (v: number | null) => (v ? String(v) : '-'),
+              },
+              {
+                title: 'root 密码',
+                dataIndex: 'rootPassword',
+                render: (v: string | null) =>
+                  v ? (
+                    <Tooltip title="点击复制">
+                      <Typography.Link
+                        onClick={() => {
+                          void navigator.clipboard.writeText(v);
+                          message.success('密码已复制');
+                        }}
+                      >
+                        已设置（点击复制）
+                      </Typography.Link>
+                    </Tooltip>
+                  ) : (
+                    '-'
+                  ),
+              },
+              {
+                title: '',
+                key: 'op',
+                width: 100,
+                render: (_, row) => (
+                  <Button type="primary" size="small" onClick={() => setManage(row)}>
+                    管理
+                  </Button>
+                ),
+              },
+            ]}
+          />
+        </Card>
+      )}
+
+      {manage && <ManageDrawer instance={manage} onClose={() => setManage(null)} />}
+    </div>
+  );
+}

@@ -7,6 +7,7 @@ use crate::db;
 use crate::service::monitor::Monitor;
 use crate::service::process::ProcessService;
 use crate::service::docker::DockerService;
+use crate::service::db::DbService;
 use crate::service::tasks::TaskStore;
 
 /// 全局应用状态（Clone 共享）
@@ -19,6 +20,7 @@ pub struct AppState {
     pub process: Arc<ProcessService>,
     pub tasks: Arc<TaskStore>,
     pub docker: Arc<DockerService>,
+    pub dbs: Arc<DbService>,
 }
 
 impl AppState {
@@ -28,7 +30,8 @@ impl AppState {
         let monitor = Monitor::start().await?;
         let process = ProcessService::new()?;
         let tasks = TaskStore::new();
-        let docker = DockerService::new(tasks.clone())?;
+        let docker = Arc::new(DockerService::new(tasks.clone())?);
+        let dbs = DbService::new(docker.clone(), config.data_dir.clone());
         Ok(Self {
             config: Arc::new(config),
             db: pool,
@@ -36,7 +39,8 @@ impl AppState {
             monitor: Arc::new(monitor),
             process: Arc::new(process),
             tasks,
-            docker: Arc::new(docker),
+            docker,
+            dbs: Arc::new(dbs),
         })
     }
 }

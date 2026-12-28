@@ -1,0 +1,41 @@
+use serde::{Deserialize, Serialize};
+
+/// 本地数据库实例（从运行中容器发现）
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbInstanceDto {
+    pub container_id: String,
+    pub container_name: String,
+    /// mysql | postgres | redis | mongodb
+    pub engine: String,
+    pub version: String,
+    pub status: String,
+    pub host_port: Option<u16>,
+    /// 容器 env 中的 root 密码（仅展示给管理员）
+    pub root_password: Option<String>,
+}
+
+/// 数据库 / Redis keyspace 条目
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbInfoDto {
+    pub name: String,
+    /// 系统库（information_schema / mysql 等）
+    pub system: bool,
+    pub detail: Option<String>,
+}
+
+/// 备份文件
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbBackupDto {
+    pub name: String,
+    pub size: u64,
+    pub created_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbCreateRequest {
+    pub name: String,
+}
