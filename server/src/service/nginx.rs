@@ -8,6 +8,24 @@ use crate::dto::{
 };
 use crate::error::{AppError, AppResult};
 use crate::service::system::{probe, run};
+use crate::service::process;
+
+/// 网站固定监听 80/443；若被非 nginx 进程（如 docker 端口映射）占用则拒绝，
+/// 网站自身 nginx 的监听不算冲突（多站点共享同一端口）
+async fn ensure_web_ports_free() -> AppResult<()> {
+    for port in [80u16, 443u16] {
+        if let Some(holder) = process::port_first(port) {
+            if holder.process.as_deref() == Some("nginx") {
+                continue;
+            }
+            return Err(AppError::BadRequest(format!(
+                "端口 {port} 已被 {} 占用，网站无法监听",
+                holder.process.unwrap_or("其他进程".into())
+            )));
+        }
+    }
+    Ok(())
+}
 
 const CONF_DIR: &str = "/etc/nginx/conf.d";
 const CONF_PREFIX: &str = "openpanel-";
@@ -284,6 +302,7 @@ pub async fn create_site(
     if !domain_ok {
         return Err(AppError::BadRequest("域名格式不合法".into()));
     }
+    ensure_web_ports_free().await?;
 
     let (root, proxy_pass) = match req.kind.as_str() {
         "static" => {
@@ -402,6 +421,7 @@ pub async fn update_site(
             }
         }
     }
+    ensure_web_ports_free().await?;
 
     let mut site = before.clone();
     if let Some(domain) = &req.domain {

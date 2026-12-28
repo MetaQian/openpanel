@@ -140,6 +140,11 @@ pub fn list_ports() -> PortsResponse {
     }
 }
 
+/// 指定端口的第一个监听者（不区分地址，网站端口预检用）
+pub fn port_first(port: u16) -> Option<PortInfo> {
+    list_ports().items.into_iter().find(|i| i.port == port)
+}
+
 /// 监听地址归一化：只区分 回环 / 通配 / 其他
 fn normalize_listen_addr(addr: &str) -> &'static str {
     if addr.starts_with("00000000") || addr == "::" || addr == "0.0.0.0" {
