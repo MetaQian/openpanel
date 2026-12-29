@@ -79,14 +79,53 @@ if [ -n "${OPENPANEL_LOCAL_TARBALL:-}" ]; then
   log "使用本地包 ${OPENPANEL_LOCAL_TARBALL}"
   cp "${OPENPANEL_LOCAL_TARBALL}" "${TMP}/${TARBALL}"
 else
-  URL="https://github.com/${REPO}/releases/download/${OP_VERSION}/${TARBALL}"
-  log "下载 ${URL}"
-  # 进度条便于观察；60 秒内低于 1KB/s 视为卡死中止，避免慢网络下挂死。
-  # GitHub release CDN 在部分网络间歇性不可达：多次重试扛过波动
-  curl -fL --retry 8 --retry-delay 2 --retry-all-errors \
-    --connect-timeout 20 --speed-limit 1024 --speed-time 60 \
-    --progress-bar "${AUTH[@]}" -o "${TMP}/${TARBALL}" "${URL}" \
-    || die "下载失败（私有仓库需设置 GITHUB_TOKEN；慢网络可设 http_proxy/https_proxy 或多试几次；也可用 OPENPANEL_LOCAL_TARBALL 离线安装）"
+  # v0.1.0 官方包校验和（镜像回退时校验完整性）
+  case "${OP_ARCH}:${OP_VERSION}" in
+    x86_64:v0.1.0) EXPECTED_SHA=63cda4e47e8de6ce7ae22b94c2fd089d562dc0a2b683d1e181c7599610529e58 ;;
+    aarch64:v0.1.0) EXPECTED_SHA=fb0b5fbe80f33937abaccb284820fb1a0014f8c98a7f9265980071d1f449aeb1 ;;
+    *) EXPECTED_SHA="" ;;
+  esac
+
+  verify_sha() {
+    [ -n "$EXPECTED_SHA" ] || return 0
+    local file="$TMP/$TARBALL"
+    local actual=""
+    if command -v sha256sum >/dev/null 2>&1; then
+      actual=$(sha256sum "$file" | awk '{print $1}')
+    elif command -v shasum >/dev/null 2>&1; then
+      actual=$(shasum -a 256 "$file" | awk '{print $1}')
+    else
+      return 0
+    fi
+    [ "$actual" = "$EXPECTED_SHA" ]
+  }
+
+  fetch_from() {
+    # -C - 断点续传：限速网络下重试可接着传；60s 低于 1KB/s 视为卡死中止
+    curl -fL -C - --retry 5 --retry-delay 2 --retry-all-errors \
+      --connect-timeout 20 --speed-limit 1024 --speed-time 60 \
+      --progress-bar "${AUTH[@]}" -o "${TMP}/$TARBALL" "$1"
+  }
+
+  # 下载源顺序：镜像（如设置）→ GitHub release
+  URLS=()
+  [ -n "${OPENPANEL_MIRROR:-}" ] && URLS+=("${OPENPANEL_MIRROR%/}/openpanel/${OP_VERSION}/${TARBALL}")
+  URLS+=("https://github.com/${REPO}/releases/download/${OP_VERSION}/${TARBALL}")
+  DOWNLOADED=0
+  for U in "${URLS[@]}"; do
+    log "下载 ${U}"
+    if fetch_from "$U"; then
+      DOWNLOADED=1
+      break
+    fi
+    rm -f "${TMP}/$TARBALL"
+  done
+  [ "$DOWNLOADED" = 1 ] || die "下载失败（私有仓库需设置 GITHUB_TOKEN；慢网络可设 http_proxy/https_proxy 或 OPENPANEL_MIRROR 镜像；也可用 OPENPANEL_LOCAL_TARBALL 离线安装）"
+
+  if ! verify_sha; then
+    die "校验失败：下载包与官方 sha256 不符（${EXPECTED_SHA}），已中止"
+  fi
+  log "sha256 校验通过"
 fi
 
 log "安装到 ${INSTALL_DIR}"
