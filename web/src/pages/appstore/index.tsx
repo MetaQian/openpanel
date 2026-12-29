@@ -447,29 +447,44 @@ function InstalledTab() {
                 </Popconfirm>
               }
             >
-              <Space direction="vertical" size={6} style={{ width: '100%' }}>
-                <Space size={6} wrap>
-                  {row.version && <Tag>版本 {row.version}</Tag>}
+              <div>
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: 6,
+                    flexWrap: 'wrap',
+                    marginBottom: 6,
+                    minHeight: 24,
+                  }}
+                >
+                  {row.version && (
+                    <Tag style={{ marginInlineEnd: 0 }}>版本 {row.version}</Tag>
+                  )}
                   {row.hostPort ? (
-                    <Tag color={row.externalAccess ? 'green' : 'default'}>
+                    <Tag
+                      color={row.externalAccess ? 'green' : 'default'}
+                      style={{ marginInlineEnd: 0 }}
+                    >
                       端口 {row.hostPort}
                       {row.externalAccess ? '' : '（仅本机）'}
                     </Tag>
                   ) : null}
-                </Space>
+                </div>
                 {row.hostPort && row.externalAccess ? (
-                  <Typography.Link
-                    href={`http://${window.location.hostname}:${row.hostPort}`}
-                    target="_blank"
-                    style={{ fontSize: 12, wordBreak: 'break-all' }}
-                  >
-                    http://{window.location.hostname}:{row.hostPort} ↗
-                  </Typography.Link>
+                  <div style={{ marginBottom: 6 }}>
+                    <Typography.Link
+                      href={`http://${window.location.hostname}:${row.hostPort}`}
+                      target="_blank"
+                      style={{ fontSize: 12, wordBreak: 'break-all' }}
+                    >
+                      http://{window.location.hostname}:{row.hostPort} ↗
+                    </Typography.Link>
+                  </div>
                 ) : null}
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                   安装于 {dayjs(row.createdAt).format('YYYY-MM-DD HH:mm:ss')}
                 </Typography.Text>
-              </Space>
+              </div>
             </Card>
           </Col>
         ))}
