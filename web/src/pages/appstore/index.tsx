@@ -13,12 +13,11 @@ import {
   Select,
   Space,
   Switch,
-  Table,
   Tabs,
+  Tag,
   Typography,
   message,
 } from 'antd';
-import type { TableProps } from 'antd';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { appstoreApi } from '../../api/appstore';
@@ -416,34 +415,6 @@ function InstalledTab() {
     }
   };
 
-  const columns: TableProps<AppInstall>['columns'] = [
-    { title: '应用', dataIndex: 'appKey', width: 140 },
-    { title: '实例名称', dataIndex: 'name', width: 180 },
-    {
-      title: '安装时间',
-      dataIndex: 'createdAt',
-      render: (v: string) => dayjs(v).format('YYYY-MM-DD HH:mm:ss'),
-    },
-    {
-      title: '操作',
-      key: 'actions',
-      width: 90,
-      render: (_, row) => (
-        <Popconfirm
-          title={`卸载 ${row.name}？将停止并删除其编排与容器。`}
-          onConfirm={() => void uninstall(row.id)}
-          okText="卸载"
-          okButtonProps={{ danger: true }}
-          cancelText="取消"
-        >
-          <Button type="link" size="small" danger>
-            卸载
-          </Button>
-        </Popconfirm>
-      ),
-    },
-  ];
-
   return (
     <div>
       <Space style={{ marginBottom: 12 }}>
@@ -451,14 +422,39 @@ function InstalledTab() {
           刷新
         </Button>
       </Space>
-      <Table<AppInstall>
-        rowKey="id"
-        size="middle"
-        loading={loading}
-        columns={columns}
-        dataSource={items}
-        pagination={false}
-      />
+      <Row gutter={[16, 16]}>
+        {items.map((row) => (
+          <Col xs={24} sm={12} xl={8} key={row.id}>
+            <Card
+              size="small"
+              title={
+                <Space>
+                  <span>{row.name}</span>
+                  <Tag color="blue">{row.appKey}</Tag>
+                </Space>
+              }
+              extra={
+                <Popconfirm
+                  title={`卸载 ${row.name}？将停止并删除其编排与容器。`}
+                  onConfirm={() => void uninstall(row.id)}
+                  okText="卸载"
+                  okButtonProps={{ danger: true }}
+                  cancelText="取消"
+                >
+                  <Button danger size="small">
+                    卸载
+                  </Button>
+                </Popconfirm>
+              }
+            >
+              <Typography.Text type="secondary">
+                安装于 {dayjs(row.createdAt).format('YYYY-MM-DD HH:mm:ss')}
+              </Typography.Text>
+            </Card>
+          </Col>
+        ))}
+        {!items.length && !loading && <Empty description="暂无已安装应用" />}
+      </Row>
     </div>
   );
 }
