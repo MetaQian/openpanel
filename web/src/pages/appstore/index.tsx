@@ -428,7 +428,8 @@ function InstalledTab() {
           <Col xs={24} sm={12} xl={8} key={row.id}>
             <Card
               size="small"
-              style={{ height: '100%' }}
+              style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+              styles={{ body: { flex: 1, display: 'flex', flexDirection: 'column' } }}
               title={
                 <Space>
                   <span>{row.name}</span>
@@ -449,7 +450,7 @@ function InstalledTab() {
                 </Popconfirm>
               }
             >
-              <div>
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
                 <div
                   style={{
                     display: 'flex',
@@ -483,9 +484,11 @@ function InstalledTab() {
                     </Typography.Link>
                   </div>
                 ) : null}
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  安装于 {dayjs(row.createdAt).format('YYYY-MM-DD HH:mm:ss')}
-                </Typography.Text>
+                <div style={{ marginTop: 'auto' }}>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    安装于 {dayjs(row.createdAt).format('YYYY-MM-DD HH:mm:ss')}
+                  </Typography.Text>
+                </div>
               </div>
             </Card>
           </Col>
