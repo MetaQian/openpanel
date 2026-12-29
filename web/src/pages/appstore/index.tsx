@@ -53,15 +53,15 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
       return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
     });
   }, [apps]);
-  const categoryOptions = useMemo(
+  const tabItems = useMemo(
     () => [
-      { value: '全部', label: '全部分类' },
+      { key: '全部', label: `全部 (${apps.length})` },
       ...categories.map((c) => ({
-        value: c,
+        key: c,
         label: `${c} (${apps.filter((a) => (a.category || '其他') === c).length})`,
       })),
     ],
-    [categories, apps],
+    [apps, categories],
   );
   const shown = useMemo(
     () =>
@@ -75,15 +75,6 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
       }),
     [apps, category, keyword],
   );
-  const groups = useMemo(() => {
-    const map = new Map<string, AppMeta[]>();
-    for (const a of shown) {
-      const c = a.category || '其他';
-      map.set(c, [...(map.get(c) ?? []), a]);
-    }
-    return Array.from(map.entries());
-  }, [shown]);
-
   useEffect(() => {
     dashboardApi
       .overview()
@@ -188,55 +179,43 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
 
   return (
     <div>
-      <Space style={{ marginBottom: 12 }}>
-        <Select
-          style={{ width: 180 }}
-          value={category}
-          onChange={setCategory}
-          options={categoryOptions}
-        />
-        <Input
-          allowClear
-          prefix={<SearchOutlined />}
-          placeholder="搜索名称或描述"
-          style={{ width: 220 }}
-          value={keyword}
-          onChange={(e) => setKeyword(e.target.value)}
-        />
-        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
-          刷新
-        </Button>
-      </Space>
-      {groups.map(([cat, list]) => (
-        <div key={cat}>
-          <Typography.Title level={5} style={{ margin: '16px 0 12px' }}>
-            {cat}
-            <Typography.Text
-              type="secondary"
-              style={{ fontSize: 12, marginLeft: 8, fontWeight: 400 }}
+      <Tabs
+        activeKey={category}
+        onChange={setCategory}
+        tabBarExtraContent={
+          <Space>
+            <Input
+              allowClear
+              prefix={<SearchOutlined />}
+              placeholder="搜索名称或描述"
+              style={{ width: 220 }}
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+            />
+            <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+              刷新
+            </Button>
+          </Space>
+        }
+        items={tabItems}
+      />
+      <Row gutter={[16, 16]}>
+        {shown.map((app) => (
+          <Col xs={24} sm={12} xl={8} key={app.key}>
+            <Card
+              size="small"
+              title={app.name}
+              extra={
+                <Button type="primary" size="small" onClick={() => openInstall(app)}>
+                  安装
+                </Button>
+              }
             >
-              {list.length} 个应用
-            </Typography.Text>
-          </Typography.Title>
-          <Row gutter={[16, 16]}>
-            {list.map((app) => (
-              <Col xs={24} sm={12} xl={8} key={app.key}>
-                <Card
-                  size="small"
-                  title={app.name}
-                  extra={
-                    <Button type="primary" size="small" onClick={() => openInstall(app)}>
-                      安装
-                    </Button>
-                  }
-                >
-                  <Typography.Text type="secondary">{app.description}</Typography.Text>
-                </Card>
-              </Col>
-            ))}
-          </Row>
-        </div>
-      ))}
+              <Typography.Text type="secondary">{app.description}</Typography.Text>
+            </Card>
+          </Col>
+        ))}
+      </Row>
       {!shown.length && !loading && (
         <Empty
           description={
