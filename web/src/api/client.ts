@@ -51,13 +51,13 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   if (!res.ok) {
     const msg = data?.message || `请求失败 (HTTP ${res.status})`;
+    // 先提示错误原因（登录失败等 401 也要能看到具体信息）
+    message.error(msg);
     if (res.status === 401) {
       useAuthStore.getState().reset();
       if (!window.location.pathname.startsWith('/login')) {
         window.location.href = '/login';
       }
-    } else {
-      message.error(msg);
     }
     throw new ApiError(res.status, data?.code ?? res.status, msg);
   }
