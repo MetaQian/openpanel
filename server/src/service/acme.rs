@@ -62,8 +62,8 @@ fn b64url(data: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(data)
 }
 
-/// 通过 DoH（JSON API）查询 TXT 记录；多解析商兜底
-async fn query_txt_doh(name: &str) -> Option<Vec<String>> {
+/// 通过 DoH（JSON API）查询记录；多解析商兜底（国内端点优先）
+async fn query_doh(name: &str, rtype: &str) -> Option<Vec<String>> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
         .build()
@@ -76,7 +76,7 @@ async fn query_txt_doh(name: &str) -> Option<Vec<String>> {
         "https://dns.google/resolve",
     ] {
         let Ok(resp) = client
-            .get(format!("{url}?name={name}&type=TXT"))
+            .get(format!("{url}?name={name}&type={rtype}"))
             .header("accept", "application/dns-json")
             .send()
             .await
@@ -99,6 +99,50 @@ async fn query_txt_doh(name: &str) -> Option<Vec<String>> {
         }
     }
     None
+}
+
+async fn query_txt_doh(name: &str) -> Option<Vec<String>> {
+    query_doh(name, "TXT").await
+}
+
+/// 内网/保留地址判定（HTTP-01 预检用）
+fn is_private_ip(ip: &str) -> bool {
+    if let Ok(v4) = ip.parse::<std::net::Ipv4Addr>() {
+        return v4.is_private()
+            || v4.is_loopback()
+            || v4.is_link_local()
+            || v4.is_unspecified();
+    }
+    if let Ok(v6) = ip.parse::<std::net::Ipv6Addr>() {
+        return v6.is_loopback() || v6.is_unspecified() || v6.is_unique_local() || v6.is_unicast_link_local();
+    }
+    false
+}
+
+/// HTTP-01 预检：域名必须能被公网解析且解析结果不是内网地址，
+/// 否则 Let's Encrypt 根本抓不到验证内容，提前失败并给出指引
+async fn check_http_reachable(
+    domains: &[String],
+    progress: &mut (dyn FnMut(String) + Send),
+) -> AppResult<()> {
+    progress("检查域名公网解析（HTTP-01 预检）...".into());
+    for d in domains {
+        let bare = d.trim_start_matches("*.");
+        let records = query_doh(bare, "A").await.unwrap_or_default();
+        if records.is_empty() {
+            return Err(AppError::BadRequest(format!(
+                "域名 {d} 没有公网 A 记录，HTTP-01 验证要求域名可被公网解析；内网环境请改用 DNS-01 验证"
+            )));
+        }
+        let privates: Vec<&String> = records.iter().filter(|r| is_private_ip(r)).collect();
+        if !privates.is_empty() && privates.len() == records.len() {
+            return Err(AppError::BadRequest(format!(
+                "域名 {d} 解析到内网地址（{}），Let's Encrypt 无法从公网访问；请添加公网 A 记录并做 80 端口映射，或改用 DNS-01 验证",
+                records.join(", ")
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// 等待用户添加的 TXT 记录生效（每 5 秒经 DoH 查询，最长 DNS_WAIT_TIMEOUT）
@@ -593,6 +637,7 @@ pub async fn issue(
 
     // 3. 逐个完成授权
     let sink = if challenge == Challenge::Http {
+        check_http_reachable(domains, &mut progress).await?;
         Some(prepare_sink(db, domains).await?)
     } else {
         None
@@ -752,9 +797,17 @@ async fn run_challenges(
                 break;
             }
             if st == "invalid" {
+                let detail = state["error"]["detail"]
+                    .as_str()
+                    .or_else(|| state["error"].as_str())
+                    .unwrap_or("未知原因");
+                let hint = if challenge == Challenge::Http {
+                    "（HTTP-01 要求域名有公网 A 记录且 80 端口公网可达；内网环境请用 DNS-01）"
+                } else {
+                    ""
+                };
                 return Err(AppError::Internal(anyhow::anyhow!(
-                    "域名 {identifier} 验证失败: {}",
-                    state["error"]
+                    "域名 {identifier} 验证失败: {detail}{hint}"
                 )));
             }
             if tokio::time::Instant::now() > deadline {
