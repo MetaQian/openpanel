@@ -516,6 +516,20 @@ export interface NginxCert {
   lastRenewedAt: string;
 }
 
+/** DNS-01 两段式：需添加的 TXT 解析记录 */
+export interface DnsChallengeInfo {
+  domain: string;
+  txtName: string;
+  txtValue: string;
+}
+
+/** DNS-01 prepare 返回：会话 id + 解析记录引导 */
+export interface DnsPrepareResult {
+  id: string;
+  name: string;
+  challenges: DnsChallengeInfo[];
+}
+
 /** 计划任务 */
 export interface CronJob {
   id: number;

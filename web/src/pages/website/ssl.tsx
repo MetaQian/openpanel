@@ -16,7 +16,7 @@ import { PlusOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs';
 import TaskModal from '../../components/TaskModal';
 import { nginxApi } from '../../api/nginx';
-import type { NginxCert } from '../../api/types';
+import type { DnsPrepareResult, NginxCert } from '../../api/types';
 
 export default function SslPage() {
   const [certs, setCerts] = useState<NginxCert[]>([]);
@@ -35,6 +35,9 @@ export default function SslPage() {
   // 异步任务进度
   const [taskId, setTaskId] = useState<string | null>(null);
   const [taskTitle, setTaskTitle] = useState('');
+  // DNS-01 两段式：prepare 后的解析记录引导状态
+  const [dnsState, setDnsState] = useState<DnsPrepareResult | null>(null);
+  const [verifying, setVerifying] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -62,15 +65,25 @@ export default function SslPage() {
     }
     setApplying(true);
     try {
-      const id = await nginxApi.acmeApply({
-        domains,
-        email: email.trim() || undefined,
-        challenge,
-        name: certName.trim() || undefined,
-      });
-      setTaskTitle('证书申请');
-      setTaskId(id);
-      setApplyOpen(false);
+      if (challenge === 'dns') {
+        // DNS-01：先拿解析记录，用户添加后手动校验再继续
+        const r = await nginxApi.dnsPrepare({
+          domains,
+          email: email.trim() || undefined,
+          name: certName.trim() || undefined,
+        });
+        setDnsState(r);
+      } else {
+        const id = await nginxApi.acmeApply({
+          domains,
+          email: email.trim() || undefined,
+          challenge,
+          name: certName.trim() || undefined,
+        });
+        setTaskTitle('证书申请');
+        setTaskId(id);
+        setApplyOpen(false);
+      }
     } catch {
       // 已提示
     } finally {
@@ -78,11 +91,33 @@ export default function SslPage() {
     }
   };
 
+  const verifyDns = async () => {
+    if (!dnsState) return;
+    setVerifying(true);
+    try {
+      const id = await nginxApi.dnsVerify(dnsState.id);
+      setTaskTitle('证书签发');
+      setTaskId(id);
+      setApplyOpen(false);
+      setDnsState(null);
+    } catch {
+      // 已提示（记录未生效等）
+    } finally {
+      setVerifying(false);
+    }
+  };
+
   const renew = async (c: NginxCert) => {
     try {
-      const id = await nginxApi.renewCert(c.id);
-      setTaskTitle(`证书 ${c.name} 续期`);
-      setTaskId(id);
+      const r = await nginxApi.renewCert(c.id);
+      if (typeof r === 'string') {
+        setTaskTitle(`证书 ${c.name} 续期`);
+        setTaskId(r);
+      } else {
+        // DNS 证书：同样走解析记录引导
+        setDnsState(r);
+        setApplyOpen(true);
+      }
     } catch {
       // 已提示
     }
@@ -207,7 +242,14 @@ export default function SslPage() {
   return (
     <div>
       <Space style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setApplyOpen(true)}>
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          onClick={() => {
+            setDnsState(null);
+            setApplyOpen(true);
+          }}
+        >
           申请证书
         </Button>
         <Button icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>
@@ -227,17 +269,69 @@ export default function SslPage() {
       />
 
       <Drawer
-        title="申请 Let's Encrypt 证书"
+        title={dnsState ? `添加解析记录后继续（${dnsState.name}）` : "申请 Let's Encrypt 证书"}
         open={applyOpen}
-        onClose={() => setApplyOpen(false)}
+        onClose={() => {
+          setApplyOpen(false);
+          setDnsState(null);
+        }}
         width={520}
         extra={
-          <Button type="primary" loading={applying} onClick={() => void submitApply()}>
-            提交申请
-          </Button>
+          dnsState ? null : (
+            <Button type="primary" loading={applying} onClick={() => void submitApply()}>
+              提交申请
+            </Button>
+          )
         }
       >
-        <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        {dnsState ? (
+          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+            <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+              请在域名服务商处（Cloudflare / DNSPod / 阿里云等）添加以下 TXT
+              记录。添加并生效后点击「校验并继续」，面板确认记录生效才会继续签发；校验不通过可修正后重试。
+            </Typography.Paragraph>
+            {dnsState.challenges.map((ch) => (
+              <div
+                key={ch.domain}
+                style={{ border: '1px solid #f0f0f0', borderRadius: 8, padding: 12 }}
+              >
+                <Typography.Text strong>{ch.domain}</Typography.Text>
+                <div style={{ marginTop: 8 }}>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    记录类型
+                  </Typography.Text>
+                  <Tag style={{ marginLeft: 8 }}>TXT</Tag>
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    主机记录
+                  </Typography.Text>
+                  <Typography.Text
+                    copyable={{ text: ch.txtName }}
+                    style={{ marginLeft: 8, fontFamily: 'monospace' }}
+                  >
+                    {ch.txtName}
+                  </Typography.Text>
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    记录值
+                  </Typography.Text>
+                  <Typography.Text
+                    copyable={{ text: ch.txtValue }}
+                    style={{ marginLeft: 8, fontFamily: 'monospace', wordBreak: 'break-all' }}
+                  >
+                    {ch.txtValue}
+                  </Typography.Text>
+                </div>
+              </div>
+            ))}
+            <Button type="primary" loading={verifying} onClick={() => void verifyDns()}>
+              校验并继续
+            </Button>
+          </Space>
+        ) : (
+          <Space direction="vertical" size={16} style={{ width: '100%' }}>
           <div>
             <Typography.Text>域名（每行一个，最多 10 个）</Typography.Text>
             <Input.TextArea
@@ -261,8 +355,8 @@ export default function SslPage() {
               style={{ fontSize: 12, marginTop: 6, marginBottom: 0 }}
             >
               {challenge === 'http'
-                ? '需要域名已解析到本机，且 80 端口可从公网访问（面板会自动放置验证文件或使用内置应答服务）。'
-                : '提交后按任务提示在域名服务商处添加 TXT 记录，面板会自动等待生效；支持泛域名（*.example.com）。'}
+                ? 'Let\'s Encrypt 会从公网访问 http://域名/.well-known/acme-challenge/ 完成验证。前提：域名已有公网 A 记录指向本机（或 80 端口已映射到本机）且公网可访问 80 端口。适合有公网 IP 的服务器。'
+                : '提交后先按引导在域名服务商处添加 TXT 记录，添加生效后点击「校验并继续」，面板确认记录生效才继续签发。适合内网服务器、无公网 IP 或泛域名（*.example.com）。'}
             </Typography.Paragraph>
           </div>
           <div>
@@ -283,7 +377,8 @@ export default function SslPage() {
               onChange={(e) => setCertName(e.target.value)}
             />
           </div>
-        </Space>
+          </Space>
+        )}
       </Drawer>
 
       <Drawer

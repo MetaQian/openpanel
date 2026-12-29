@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { NginxCert, NginxStatus, Website } from './types';
+import type { DnsPrepareResult, NginxCert, NginxStatus, Website } from './types';
 
 export const nginxApi = {
   status: () => api.get<NginxStatus>('/nginx/status'),
@@ -40,5 +40,11 @@ export const nginxApi = {
   deleteCert: (id: number) => api.del<void>(`/nginx/certs/${id}`),
   acmeApply: (body: { domains: string[]; email?: string; challenge: string; name?: string }) =>
     api.post<string>('/nginx/certs/acme/apply', body),
-  renewCert: (id: number) => api.post<string>(`/nginx/certs/${id}/renew`),
+  /** DNS-01 第一段：创建订单并返回需添加的 TXT 记录 */
+  dnsPrepare: (body: { domains: string[]; email?: string; name?: string }) =>
+    api.post<DnsPrepareResult>('/nginx/certs/acme/dns/prepare', body),
+  /** DNS-01 第二段：校验 TXT 已生效后继续签发（返回任务 id） */
+  dnsVerify: (id: string) => api.post<string>('/nginx/certs/acme/dns/verify', { id }),
+  /** HTTP 证书返回任务 id；DNS 证书返回解析记录引导 */
+  renewCert: (id: number) => api.post<string | DnsPrepareResult>(`/nginx/certs/${id}/renew`),
 };

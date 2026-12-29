@@ -25,8 +25,6 @@ use crate::service::process;
 const LE_DIR: &str = "https://acme-v02.api.letsencrypt.org/directory";
 const LE_STAGING_DIR: &str = "https://acme-staging-v02.api.letsencrypt.org/directory";
 const CERT_DIR: &str = "nginx-certs";
-/// DNS-01 等待用户添加 TXT 记录的最长时间
-const DNS_WAIT_TIMEOUT: Duration = Duration::from_secs(600);
 /// 单个授权/订单状态轮询间隔
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// 订单/授权最终等待超时
@@ -145,36 +143,357 @@ async fn check_http_reachable(
     Ok(())
 }
 
-/// 等待用户添加的 TXT 记录生效（每 5 秒经 DoH 查询，最长 DNS_WAIT_TIMEOUT）
-async fn wait_for_txt(
-    domain: &str,
-    expected: &str,
-    progress: &mut (dyn FnMut(String) + Send),
-) -> AppResult<()> {
-    let name = format!("_acme-challenge.{domain}");
-    let deadline = tokio::time::Instant::now() + DNS_WAIT_TIMEOUT;
-    let mut last_hint = tokio::time::Instant::now() - Duration::from_secs(61);
-    loop {
-        let found = query_txt_doh(&name)
+/// 校验 DNS-01 的 TXT 记录是否已生效（返回未生效的域名列表）
+pub async fn check_dns_ready(challenges: &[DnsChallengeDto]) -> Vec<String> {
+    let mut missing = Vec::new();
+    for c in challenges {
+        let ok = query_txt_doh(&c.txt_name)
             .await
             .unwrap_or_default()
             .iter()
-            .any(|v| v == expected);
-        if found {
-            progress(format!("检测到 TXT 记录 {name} 已生效"));
-            return Ok(());
+            .any(|v| v == &c.txt_value);
+        if !ok {
+            missing.push(c.domain.clone());
         }
-        if tokio::time::Instant::now() > deadline {
+    }
+    missing
+}
+
+/// 读取会话的 DNS 挑战信息（verify 端预校验用）
+pub async fn dns_challenges(id: &str) -> Option<Vec<DnsChallengeDto>> {
+    pending_store()
+        .lock()
+        .await
+        .get(id)
+        .map(|p| p.challenges.iter().map(|c| c.dto.clone()).collect())
+}
+
+// ---------------------------------------------------------------------------
+// DNS-01 两段式流程：prepare（出解析记录）→ 用户添加 → verify（校验后继续签发）
+// ---------------------------------------------------------------------------
+
+/// 单个域名的 DNS 验证信息
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DnsChallengeDto {
+    pub domain: String,
+    pub txt_name: String,
+    pub txt_value: String,
+}
+
+/// prepare 的返回：待校验会话 id + 需添加的解析记录
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DnsPrepareResult {
+    pub id: String,
+    pub name: String,
+    pub challenges: Vec<DnsChallengeDto>,
+}
+
+struct PendingChallenge {
+    dto: DnsChallengeDto,
+    challenge_url: String,
+    authz_url: String,
+}
+
+struct PendingDns {
+    client: AcmeClient,
+    key_pem: String,
+    csr_der_b64: String,
+    order_url: String,
+    domains: Vec<String>,
+    challenges: Vec<PendingChallenge>,
+    target: Option<(i64, String, String)>,
+    name: String,
+    staging: bool,
+    created: std::time::Instant,
+}
+
+/// verify 完成后的产出：签发结果 + 入库所需信息
+pub struct DnsCompleted {
+    pub issued: IssuedCert,
+    pub name: String,
+    pub domains: Vec<String>,
+    pub target: Option<(i64, String, String)>,
+}
+
+static PENDING_DNS: std::sync::OnceLock<Mutex<HashMap<String, std::sync::Arc<PendingDns>>>> =
+    std::sync::OnceLock::new();
+
+fn pending_store() -> &'static Mutex<HashMap<String, std::sync::Arc<PendingDns>>> {
+    PENDING_DNS.get_or_init(Default::default)
+}
+
+/// 生成证书私钥与 CSR（签发流程共用）
+fn generate_csr(domains: &[String]) -> AppResult<(String, String)> {
+    let mut params = rcgen::CertificateParams::new(domains.to_vec())
+        .map_err(|e| AppError::BadRequest(format!("域名不合法: {e}")))?;
+    // 空主题（标准做法）：rcgen 默认 CN "rcgen self signed cert" 会被 LE 拒绝
+    params.distinguished_name = rcgen::DistinguishedName::new();
+    params.key_usages = vec![rcgen::KeyUsagePurpose::DigitalSignature];
+    params.extended_key_usages = vec![
+        rcgen::ExtendedKeyUsagePurpose::ServerAuth,
+        rcgen::ExtendedKeyUsagePurpose::ClientAuth,
+    ];
+    let key_pair = rcgen::KeyPair::generate()
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("生成私钥失败: {e}")))?;
+    let csr = params
+        .serialize_request(&key_pair)
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("生成 CSR 失败: {e}")))?;
+    Ok((key_pair.serialize_pem(), b64url(csr.der().as_ref())))
+}
+
+/// DNS-01 第一段：建账户、生成 CSR、创建订单并算出各域名的 TXT 记录（不通知 LE 验证）
+pub async fn prepare_dns(
+    data_dir: &Path,
+    domains: &[String],
+    email: Option<&str>,
+    staging: bool,
+    name: &str,
+    target: Option<(i64, String, String)>,
+    mut progress: impl FnMut(String) + Send,
+) -> AppResult<DnsPrepareResult> {
+    // 清理超时会话（30 分钟）
+    {
+        let mut store = pending_store().lock().await;
+        store.retain(|_, v| v.created.elapsed() < Duration::from_secs(1800));
+    }
+    progress("注册/确认 ACME 账户...".into());
+    let client = AcmeClient::new(data_dir, staging, email, &mut progress).await?;
+    let (key_pem, csr_der_b64) = generate_csr(domains)?;
+    progress("创建 ACME 订单...".into());
+    let identifiers: Vec<Value> = domains
+        .iter()
+        .map(|d| json!({ "type": "dns", "value": d }))
+        .collect();
+    let order = client
+        .jws_request(
+            client.directory["newOrder"].as_str().unwrap_or_default(),
+            Some(json!({ "identifiers": identifiers })),
+            None,
+        )
+        .await?;
+    if !order.ok() {
+        tracing::warn!("ACME 订单创建失败: {} {}", order.status, order.body);
+        return Err(acme_error(&order));
+    }
+    let order_url = order
+        .location
+        .clone()
+        .or_else(|| order.body["orderUrl"].as_str().map(|s| s.to_string()))
+        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("订单响应缺少 orderUrl")))?;
+    let order_obj = client.jws_request(&order_url, None, None).await?;
+    if !order_obj.ok() {
+        return Err(acme_error(&order_obj));
+    }
+    // 逐授权项取出 dns-01 挑战并计算 TXT 值
+    let mut challenges = Vec::new();
+    let authz_urls: Vec<String> = order_obj.body["authorizations"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+    for url in &authz_urls {
+        let authz = client.jws_request(url, None, None).await?;
+        if !authz.ok() {
+            return Err(acme_error(&authz));
+        }
+        let identifier = authz.body["identifier"]["value"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let challenge_obj = authz.body["challenges"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|c| c["type"].as_str() == Some("dns-01")))
+            .cloned()
+            .ok_or_else(|| {
+                AppError::Internal(anyhow::anyhow!("域名 {identifier} 不支持 DNS 验证"))
+            })?;
+        let token = challenge_obj["token"].as_str().unwrap_or_default().to_string();
+        let challenge_url = challenge_obj["url"].as_str().unwrap_or_default().to_string();
+        let key_auth = format!("{token}.{}", client.thumbprint()?);
+        let txt_value = b64url(&Sha256::digest(key_auth.as_bytes()));
+        challenges.push(PendingChallenge {
+            dto: DnsChallengeDto {
+                domain: identifier.clone(),
+                txt_name: format!("_acme-challenge.{identifier}"),
+                txt_value,
+            },
+            challenge_url,
+            authz_url: url.clone(),
+        });
+    }
+    let id = format!(
+        "dns-{}-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0),
+        b64url(&{
+            let mut b = [0u8; 6];
+            rand::rng().fill_bytes(&mut b);
+            b
+        })
+    );
+    pending_store().lock().await.insert(
+        id.clone(),
+        std::sync::Arc::new(PendingDns {
+            client,
+            key_pem,
+            csr_der_b64,
+            order_url,
+            domains: domains.to_vec(),
+            challenges,
+            target,
+            name: name.to_string(),
+            staging,
+            created: std::time::Instant::now(),
+        }),
+    );
+    let dtos: Vec<DnsChallengeDto> = pending_store()
+        .lock()
+        .await
+        .get(&id)
+        .map(|p| p.challenges.iter().map(|c| c.dto.clone()).collect())
+        .unwrap_or_default();
+    Ok(DnsPrepareResult {
+        id,
+        name: name.to_string(),
+        challenges: dtos,
+    })
+}
+
+/// DNS-01 第二段：用户确认已添加记录后调用——通知 LE 验证、等待生效、finalize、下载证书
+pub async fn complete_dns(
+    id: &str,
+    mut progress: impl FnMut(String) + Send,
+) -> AppResult<DnsCompleted> {
+    let pending = pending_store()
+        .lock()
+        .await
+        .get(id)
+        .cloned()
+        .ok_or_else(|| AppError::BadRequest("验证会话不存在或已过期，请重新发起申请".into()))?;
+    let PendingDns {
+        client,
+        key_pem,
+        csr_der_b64,
+        order_url,
+        domains,
+        challenges,
+        target,
+        name,
+        staging,
+        ..
+    } = &*pending;
+    // 通知 LE 开始验证
+    for c in challenges {
+        let resp = client
+            .jws_request(&c.challenge_url, Some(json!({})), None)
+            .await?;
+        if !resp.ok() {
+            return Err(acme_error(&resp));
+        }
+        progress(format!("域名 {}: 已通知 Let's Encrypt 开始验证", c.dto.domain));
+    }
+    // 轮询各授权项直到 valid
+    for c in challenges {
+        let deadline = tokio::time::Instant::now() + POLL_TIMEOUT;
+        let mut state = Value::Null;
+        loop {
+            let got = client.jws_request(&c.authz_url, None, None).await?;
+            if got.ok() {
+                state = got.body;
+            }
+            let st = state["status"].as_str().unwrap_or_default();
+            if st == "valid" {
+                progress(format!("域名 {}: 验证通过", c.dto.domain));
+                break;
+            }
+            if st == "invalid" {
+                return Err(AppError::Internal(anyhow::anyhow!(
+                    "域名 {} 验证失败: {}",
+                    c.dto.domain,
+                    state["error"]
+                )));
+            }
+            if tokio::time::Instant::now() > deadline {
+                return Err(AppError::Internal(anyhow::anyhow!(
+                    "域名 {} 验证超时：请确认 TXT 记录 {} 的值与上方完全一致",
+                    c.dto.domain,
+                    c.dto.txt_name
+                )));
+            }
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
+    }
+    // finalize + 等待签发 + 下载
+    progress("提交 CSR，等待证书签发...".into());
+    let mut order_state = client
+        .jws_request(&order_url, None, None)
+        .await?
+        .body;
+    let fin = client
+        .jws_request(
+            order_state["finalize"].as_str().unwrap_or_default(),
+            Some(json!({ "csr": csr_der_b64 })),
+            None,
+        )
+        .await?;
+    if !fin.ok() {
+        return Err(acme_error(&fin));
+    }
+    let deadline = tokio::time::Instant::now() + POLL_TIMEOUT;
+    loop {
+        let status = order_state["status"].as_str().unwrap_or_default();
+        if status == "valid" {
+            break;
+        }
+        if status == "invalid" {
             return Err(AppError::Internal(anyhow::anyhow!(
-                "等待 TXT 记录超时：请确认记录 _acme-challenge.{domain} 已添加且值正确"
+                "证书签发被拒绝: {}",
+                order_state["error"]
             )));
         }
-        if last_hint.elapsed() > Duration::from_secs(60) {
-            last_hint = tokio::time::Instant::now();
-            progress(format!("仍在等待 TXT 记录 {name} 生效..."));
+        if tokio::time::Instant::now() > deadline {
+            return Err(AppError::Internal(anyhow::anyhow!("等待证书签发超时")));
         }
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        tokio::time::sleep(POLL_INTERVAL).await;
+        order_state = client.jws_request(&order_url, None, None).await?.body;
     }
+    let cert_url = order_state["certificate"]
+        .as_str()
+        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("订单缺少 certificate 地址")))?;
+    let downloaded = client
+        .jws_request(cert_url, None, Some("application/pem-certificate-chain"))
+        .await?;
+    let cert_pem = downloaded
+        .pem
+        .filter(|p| p.contains("BEGIN CERTIFICATE"))
+        .ok_or_else(|| AppError::Internal(anyhow::anyhow!("证书下载失败")))?;
+    let (not_before, not_after) = parse_validity(&cert_pem)?;
+    // 成功后移除会话
+    pending_store().lock().await.remove(id);
+    let issuer = if *staging {
+        "(Staging) Let's Encrypt"
+    } else {
+        "Let's Encrypt"
+    };
+    Ok(DnsCompleted {
+        issued: IssuedCert {
+            cert_pem,
+            key_pem: key_pem.clone(),
+            not_before,
+            not_after,
+            issuer: issuer.to_string(),
+        },
+        name: name.clone(),
+        domains: domains.clone(),
+        target: target.clone(),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -579,6 +898,11 @@ pub async fn issue(
     staging: bool,
     mut progress: impl FnMut(String) + Send,
 ) -> AppResult<IssuedCert> {
+    if challenge == Challenge::Dns {
+        return Err(AppError::BadRequest(
+            "DNS-01 已改为两段式流程：先 prepare 获取解析记录，用户添加后 verify 继续签发".into(),
+        ));
+    }
     let issuer = if staging {
         "(Staging) Let's Encrypt"
     } else {
@@ -646,7 +970,6 @@ pub async fn issue(
         &mut client,
         &order,
         &thumbprint,
-        challenge,
         sink.as_ref(),
         &mut progress,
     )
@@ -718,7 +1041,6 @@ async fn run_challenges(
     client: &mut AcmeClient,
     order: &Value,
     thumbprint: &str,
-    challenge: Challenge,
     sink: Option<&Sink>,
     progress: &mut (dyn FnMut(String) + Send),
 ) -> AppResult<()> {
@@ -733,10 +1055,7 @@ async fn run_challenges(
     if authz_urls.is_empty() {
         return Err(AppError::Internal(anyhow::anyhow!("订单没有授权项")));
     }
-    let want = match challenge {
-        Challenge::Http => "http-01",
-        Challenge::Dns => "dns-01",
-    };
+    let want = "http-01";
     for url in &authz_urls {
         let state = client.jws_request(url, None, None).await?;
         if !state.ok() {
@@ -759,23 +1078,11 @@ async fn run_challenges(
         let token = challenge_obj["token"].as_str().unwrap_or_default().to_string();
         let challenge_url = challenge_obj["url"].as_str().unwrap_or_default().to_string();
         let key_auth = format!("{token}.{thumbprint}");
-        match challenge {
-            Challenge::Http => {
-                let s = sink
-                    .ok_or_else(|| AppError::Internal(anyhow::anyhow!("缺少验证应答服务")))?;
-                s.put(&token, &key_auth).await?;
-                progress(format!("域名 {identifier}: 验证内容已就绪，等待 Let's Encrypt 抓取..."));
-            }
-            Challenge::Dns => {
-                let value = b64url(&Sha256::digest(key_auth.as_bytes()));
-                progress(format!(
-                    "域名 {identifier}: 请添加 TXT 记录  _acme-challenge.{identifier}  =  {value}"
-                ));
-                progress("等待 DNS 生效（最长 10 分钟，添加记录后无需其他操作）...".into());
-                // 手动 DNS-01：先等 TXT 记录生效，再通知 LE 验证（顺序反了会立即失败）
-                wait_for_txt(&identifier, &value, progress).await?;
-            }
-        }
+        // HTTP-01：放置验证内容（DNS-01 走 prepare/verify 两段式流程）
+        let s = sink
+            .ok_or_else(|| AppError::Internal(anyhow::anyhow!("缺少验证应答服务")))?;
+        s.put(&token, &key_auth).await?;
+        progress(format!("域名 {identifier}: 验证内容已就绪，等待 Let's Encrypt 抓取..."));
         // 通知 ACME 服务器开始验证
         let resp = client
             .jws_request(&challenge_url, Some(json!({})), None)
@@ -784,12 +1091,7 @@ async fn run_challenges(
             return Err(acme_error(&resp));
         }
         let mut state = resp.body.clone();
-        let deadline = tokio::time::Instant::now()
-            + if challenge == Challenge::Dns {
-                DNS_WAIT_TIMEOUT
-            } else {
-                POLL_TIMEOUT
-            };
+        let deadline = tokio::time::Instant::now() + POLL_TIMEOUT;
         loop {
             let st = state["status"].as_str().unwrap_or_default();
             if st == "valid" {
@@ -801,21 +1103,13 @@ async fn run_challenges(
                     .as_str()
                     .or_else(|| state["error"].as_str())
                     .unwrap_or("未知原因");
-                let hint = if challenge == Challenge::Http {
-                    "（HTTP-01 要求域名有公网 A 记录且 80 端口公网可达；内网环境请用 DNS-01）"
-                } else {
-                    ""
-                };
+                let hint = "（HTTP-01 要求域名有公网 A 记录且 80 端口公网可达；内网环境请用 DNS-01）";
                 return Err(AppError::Internal(anyhow::anyhow!(
                     "域名 {identifier} 验证失败: {detail}{hint}"
                 )));
             }
             if tokio::time::Instant::now() > deadline {
-                let hint = if challenge == Challenge::Http {
-                    "请确认该域名可从公网通过 80 端口访问本机"
-                } else {
-                    "请确认 TXT 记录已正确添加并生效"
-                };
+                let hint = "请确认该域名可从公网通过 80 端口访问本机";
                 return Err(AppError::Internal(anyhow::anyhow!(
                     "域名 {identifier} 验证超时：{hint}"
                 )));

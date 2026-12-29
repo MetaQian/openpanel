@@ -97,6 +97,8 @@ pub fn router(state: AppState) -> Router {
         .route("/nginx/certs", get(nginx::list_certs).post(nginx::create_cert))
         .route("/nginx/certs/{id}", axum::routing::delete(nginx::delete_cert))
         .route("/nginx/certs/acme/apply", post(ssl::acme_apply))
+        .route("/nginx/certs/acme/dns/prepare", post(ssl::dns_prepare))
+        .route("/nginx/certs/acme/dns/verify", post(ssl::dns_verify))
         .route("/nginx/certs/{id}/renew", post(ssl::acme_renew))
         .route("/cron/jobs", get(cron::list).post(cron::create))
         .route(
