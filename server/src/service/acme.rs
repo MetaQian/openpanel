@@ -507,6 +507,37 @@ struct AcmeClient {
     key: SigningKey,
 }
 
+/// ACME 目录文档缓存（目录内容极少变化，每次现取要 2s 左右）
+static DIR_CACHE: std::sync::OnceLock<Mutex<HashMap<String, (std::time::Instant, Value)>>> =
+    std::sync::OnceLock::new();
+const DIR_CACHE_TTL: Duration = Duration::from_secs(24 * 3600);
+
+async fn fetch_directory(http: &reqwest::Client, url: &str) -> AppResult<Value> {
+    if let Some((at, doc)) = DIR_CACHE
+        .get_or_init(Default::default)
+        .lock()
+        .await
+        .get(url)
+        .filter(|(at, _)| at.elapsed() < DIR_CACHE_TTL)
+    {
+        return Ok(doc.clone());
+    }
+    let doc: Value = http
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("无法访问 ACME 服务目录: {e}")))?
+        .json()
+        .await
+        .map_err(|_| AppError::Internal(anyhow::anyhow!("ACME 服务目录格式错误")))?;
+    DIR_CACHE
+        .get_or_init(Default::default)
+        .lock()
+        .await
+        .insert(url.to_string(), (std::time::Instant::now(), doc.clone()));
+    Ok(doc)
+}
+
 /// 加载或生成 ACME 账户密钥（P-256 私钥标量，base64 持久化）
 async fn load_account_key(data_dir: &Path) -> AppResult<SigningKey> {
     let dir = data_dir.join(CERT_DIR);
@@ -555,14 +586,7 @@ impl AcmeClient {
             .timeout(Duration::from_secs(30))
             .build()
             .map_err(|e| AppError::Internal(e.into()))?;
-        let directory: Value = http
-            .get(dir_url)
-            .send()
-            .await
-            .map_err(|e| AppError::Internal(anyhow::anyhow!("无法访问 ACME 服务目录: {e}")))?
-            .json()
-            .await
-            .map_err(|_| AppError::Internal(anyhow::anyhow!("ACME 服务目录格式错误")))?;
+        let directory = fetch_directory(&http, dir_url).await?;
         let key = load_account_key(data_dir).await?;
         let mut client = Self {
             http,

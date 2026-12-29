@@ -38,6 +38,8 @@ export default function SslPage() {
   // DNS-01 两段式：prepare 后的解析记录引导状态
   const [dnsState, setDnsState] = useState<DnsPrepareResult | null>(null);
   const [verifying, setVerifying] = useState(false);
+  // 续期按钮 loading（prepare 需 1-3s，避免点击后无反馈）
+  const [renewingId, setRenewingId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -108,6 +110,7 @@ export default function SslPage() {
   };
 
   const renew = async (c: NginxCert) => {
+    setRenewingId(c.id);
     try {
       const r = await nginxApi.renewCert(c.id);
       if (typeof r === 'string') {
@@ -123,6 +126,8 @@ export default function SslPage() {
       }
     } catch {
       // 已提示
+    } finally {
+      setRenewingId(null);
     }
   };
 
@@ -222,7 +227,12 @@ export default function SslPage() {
       render: (_, c) => (
         <Space size={4}>
           {c.source === 'acme' && (
-            <Button type="link" size="small" onClick={() => void renew(c)}>
+            <Button
+              type="link"
+              size="small"
+              loading={renewingId === c.id}
+              onClick={() => void renew(c)}
+            >
               续期
             </Button>
           )}
