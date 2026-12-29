@@ -244,6 +244,9 @@ export interface AppInstall {
   appKey: string;
   name: string;
   createdAt: string;
+  version?: string | null;
+  hostPort?: number | null;
+  externalAccess: boolean;
 }
 
 export interface AppInstallBody {

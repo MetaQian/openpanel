@@ -497,12 +497,38 @@ fn env_content(meta: &AppMeta, env: &HashMap<String, String>, external: bool) ->
 }
 
 pub async fn installed(pool: &SqlitePool) -> AppResult<Vec<AppInstall>> {
-    let rows = sqlx::query_as::<_, AppInstall>(
-        "SELECT id, app_key, name, created_at FROM app_installs ORDER BY id DESC",
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: i64,
+        app_key: String,
+        name: String,
+        created_at: String,
+        params: String,
+    }
+    let rows = sqlx::query_as::<_, Row>(
+        "SELECT id, app_key, name, created_at, params FROM app_installs ORDER BY id DESC",
     )
     .fetch_all(pool)
     .await?;
-    Ok(rows)
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let params: std::collections::HashMap<String, String> =
+                serde_json::from_str(&r.params).unwrap_or_default();
+            AppInstall {
+                id: r.id,
+                app_key: r.app_key,
+                name: r.name,
+                created_at: r.created_at,
+                version: params.get("IMAGE_VERSION").cloned(),
+                host_port: params.get("HOST_PORT").and_then(|s| s.parse().ok()),
+                external_access: params
+                    .get("EXTERNAL_ACCESS")
+                    .map(|s| s == "true")
+                    .unwrap_or(false),
+            }
+        })
+        .collect())
 }
 
 /// 内部行（含 params，不对外暴露密码等参数）

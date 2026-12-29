@@ -45,6 +45,12 @@ pub struct AppInstall {
     pub app_key: String,
     pub name: String,
     pub created_at: String,
+    /// 安装参数中的版本（IMAGE_VERSION），不透出密码等敏感参数
+    pub version: Option<String>,
+    /// 主机端口（HOST_PORT）
+    pub host_port: Option<u16>,
+    /// 是否允许外部访问
+    pub external_access: bool,
 }
 
 #[derive(Debug, Deserialize)]

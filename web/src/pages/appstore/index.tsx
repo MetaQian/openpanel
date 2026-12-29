@@ -447,9 +447,29 @@ function InstalledTab() {
                 </Popconfirm>
               }
             >
-              <Typography.Text type="secondary">
-                安装于 {dayjs(row.createdAt).format('YYYY-MM-DD HH:mm:ss')}
-              </Typography.Text>
+              <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                <Space size={6} wrap>
+                  {row.version && <Tag>版本 {row.version}</Tag>}
+                  {row.hostPort ? (
+                    <Tag color={row.externalAccess ? 'green' : 'default'}>
+                      端口 {row.hostPort}
+                      {row.externalAccess ? '' : '（仅本机）'}
+                    </Tag>
+                  ) : null}
+                </Space>
+                {row.hostPort ? (
+                  <Typography.Link
+                    href={`http://${window.location.hostname}:${row.hostPort}`}
+                    target="_blank"
+                    style={{ fontSize: 12, wordBreak: 'break-all' }}
+                  >
+                    http://{window.location.hostname}:{row.hostPort} ↗
+                  </Typography.Link>
+                ) : null}
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  安装于 {dayjs(row.createdAt).format('YYYY-MM-DD HH:mm:ss')}
+                </Typography.Text>
+              </Space>
             </Card>
           </Col>
         ))}
