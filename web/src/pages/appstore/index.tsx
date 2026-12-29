@@ -8,6 +8,7 @@ import {
   Empty,
   Input,
   InputNumber,
+  Popover,
   Popconfirm,
   Row,
   Select,
@@ -18,7 +19,7 @@ import {
   Typography,
   message,
 } from 'antd';
-import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { LinkOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { appstoreApi } from '../../api/appstore';
 import { dashboardApi } from '../../api/dashboard';
@@ -437,17 +438,39 @@ function InstalledTab() {
                 </Space>
               }
               extra={
-                <Popconfirm
-                  title={`卸载 ${row.name}？将停止并删除其编排与容器。`}
-                  onConfirm={() => void uninstall(row.id)}
-                  okText="卸载"
-                  okButtonProps={{ danger: true }}
-                  cancelText="取消"
-                >
-                  <Button danger size="small">
-                    卸载
-                  </Button>
-                </Popconfirm>
+                <Space size={4}>
+                  {row.hostPort && row.externalAccess ? (
+                    <Popover
+                      trigger="hover"
+                      placement="bottomRight"
+                      content={
+                        <Space direction="vertical" size={4}>
+                          <Typography.Link
+                            href={`http://${window.location.hostname}:${row.hostPort}`}
+                            target="_blank"
+                          >
+                            http://{window.location.hostname}:{row.hostPort} ↗
+                          </Typography.Link>
+                        </Space>
+                      }
+                    >
+                      <Button size="small" icon={<LinkOutlined />}>
+                        访问
+                      </Button>
+                    </Popover>
+                  ) : null}
+                  <Popconfirm
+                    title={`卸载 ${row.name}？将停止并删除其编排与容器。`}
+                    onConfirm={() => void uninstall(row.id)}
+                    okText="卸载"
+                    okButtonProps={{ danger: true }}
+                    cancelText="取消"
+                  >
+                    <Button danger size="small">
+                      卸载
+                    </Button>
+                  </Popconfirm>
+                </Space>
               }
             >
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
@@ -473,24 +496,6 @@ function InstalledTab() {
                     </Tag>
                   ) : null}
                 </div>
-                {row.hostPort && row.externalAccess ? (
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: 6,
-                      marginBottom: 6,
-                    }}
-                  >
-                    <Typography.Link
-                      href={`http://${window.location.hostname}:${row.hostPort}`}
-                      target="_blank"
-                      style={{ fontSize: 12, wordBreak: 'break-all' }}
-                    >
-                      http://{window.location.hostname}:{row.hostPort} ↗
-                    </Typography.Link>
-                  </div>
-                ) : null}
                 <div style={{ marginTop: 'auto' }}>
                   <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                     安装于 {dayjs(row.createdAt).format('YYYY-MM-DD HH:mm:ss')}
