@@ -21,6 +21,11 @@ pub async fn catalog(
     ))
 }
 
+/// GET /api/v1/apps/categories —— 分类列表（与线上仓库同步后持久化；未同步过返回默认列表）
+pub async fn categories(State(state): State<AppState>, _user: AuthUser) -> Json<Vec<String>> {
+    Json(appstore::categories(&state.db).await)
+}
+
 /// POST /api/v1/apps/sync —— 打开商店时触发一次同步（另有后台 10 分钟周期同步）
 pub async fn sync(
     State(state): State<AppState>,

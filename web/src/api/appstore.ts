@@ -4,6 +4,7 @@ import type { AppInstall, AppInstallBody, AppMeta, PortCheckResult } from './typ
 export const appstoreApi = {
   sync: () => api.post<number>('/apps/sync'),
   catalog: () => api.get<AppMeta[]>('/apps/catalog'),
+  categories: () => api.get<string[]>('/apps/categories'),
   template: (key: string) => api.get<string>(`/apps/template?key=${encodeURIComponent(key)}`),
   portCheck: (port: number, external: boolean) =>
     api.get<PortCheckResult>(

@@ -261,10 +261,71 @@ struct RemoteApp {
 struct RemoteCatalog {
     #[serde(default)]
     apps: Vec<RemoteApp>,
+    /// 线上仓库的分类列表（顺序即导航栏顺序）；旧版仓库可能没有该字段
+    #[serde(default)]
+    categories: Option<Vec<String>>,
+}
+
+/// 线上仓库缺失分类时的兜底列表（与商店子导航一致）
+pub const DEFAULT_CATEGORIES: [&str; 4] = ["数据库", "Web", "监控", "工具"];
+
+/// 整理待持久化的分类：优先线上列表，缺失时用默认列表，最后补上应用引用但未列出的分类
+fn merged_categories(remote: Option<&[String]>, apps: &[RemoteApp]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |name: &str, out: &mut Vec<String>| {
+        let name = name.trim();
+        if !name.is_empty() && !out.iter().any(|c| c == name) {
+            out.push(name.to_string());
+        }
+    };
+    match remote {
+        Some(list) if !list.is_empty() => {
+            for c in list {
+                push(c, &mut out);
+            }
+        }
+        _ => {
+            for c in DEFAULT_CATEGORIES {
+                push(c, &mut out);
+            }
+        }
+    }
+    for app in apps {
+        push(&app.category, &mut out);
+    }
+    out
+}
+
+/// 分类持久化（事务内全量替换，sort 即顺序）
+async fn persist_categories(pool: &SqlitePool, categories: &[String]) -> sqlx::Result<()> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM app_categories").execute(&mut *tx).await?;
+    for (i, name) in categories.iter().enumerate() {
+        sqlx::query("INSERT INTO app_categories (name, sort) VALUES (?, ?)")
+            .bind(name)
+            .bind(i as i64)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// 本地持久化的分类列表；从未同步过或为空时返回默认列表
+pub async fn categories(pool: &SqlitePool) -> Vec<String> {
+    let rows: Vec<(String,)> =
+        sqlx::query_as("SELECT name FROM app_categories ORDER BY sort, name")
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default();
+    if rows.is_empty() {
+        return DEFAULT_CATEGORIES.iter().map(|s| s.to_string()).collect();
+    }
+    rows.into_iter().map(|(n,)| n).collect()
 }
 
 /// 拉取远程目录（无缓存：同步写库、读取走库）
-async fn fetch_remote(url: &str) -> Option<Vec<RemoteApp>> {
+async fn fetch_remote(url: &str) -> Option<(Vec<RemoteApp>, Option<Vec<String>>)> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .build()
@@ -281,14 +342,15 @@ async fn fetch_remote(url: &str) -> Option<Vec<RemoteApp>> {
     if catalog.apps.is_empty() {
         return None;
     }
-    Some(catalog.apps)
+    Some((catalog.apps, catalog.categories))
 }
 
 /// 同步远程目录到本地库（事务内全量替换）
 pub async fn sync_catalog(pool: &SqlitePool, url: &str) -> AppResult<usize> {
-    let apps = fetch_remote(url).await.ok_or_else(|| {
+    let (apps, remote_categories) = fetch_remote(url).await.ok_or_else(|| {
         AppError::Internal(anyhow::anyhow!("无法获取线上应用仓库: {url}"))
     })?;
+    let categories = merged_categories(remote_categories.as_deref(), &apps);
     let mut tx = pool.begin().await?;
     sqlx::query("DELETE FROM apps_remote")
         .execute(&mut *tx)
@@ -310,6 +372,7 @@ pub async fn sync_catalog(pool: &SqlitePool, url: &str) -> AppResult<usize> {
         .await?;
     }
     tx.commit().await?;
+    persist_categories(pool, &categories).await?;
     tracing::info!("线上应用仓库已同步: {} 个应用", apps.len());
     Ok(apps.len())
 }

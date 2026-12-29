@@ -43,16 +43,18 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
   const [hostMemMb, setHostMemMb] = useState(0);
   const [category, setCategory] = useState('全部');
   const [keyword, setKeyword] = useState('');
+  // 与线上仓库同步后持久化的分类列表（服务端已含默认兜底）
+  const [remoteCategories, setRemoteCategories] = useState<string[]>([]);
 
-  const CATEGORY_ORDER = ['数据库', 'Web', '监控', '工具'];
   const categories = useMemo(() => {
-    const set = new Set(apps.map((a) => a.category || '其他'));
-    return Array.from(set).sort((a, b) => {
-      const ia = CATEGORY_ORDER.indexOf(a);
-      const ib = CATEGORY_ORDER.indexOf(b);
-      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-    });
-  }, [apps]);
+    const list = [...remoteCategories];
+    // 应用引用了列表之外的分类时补到末尾，保证不丢应用
+    for (const a of apps) {
+      const c = a.category || '其他';
+      if (c && !list.includes(c)) list.push(c);
+    }
+    return list;
+  }, [apps, remoteCategories]);
   const tabItems = useMemo(
     () => [
       { key: '全部', label: `全部 (${apps.length})` },
@@ -90,7 +92,12 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
     try {
       // 每次打开商店先与线上仓库同步一次（失败不阻塞，读本地缓存）
       await appstoreApi.sync().catch(() => undefined);
-      setApps(await appstoreApi.catalog());
+      const [nextApps, nextCategories] = await Promise.all([
+        appstoreApi.catalog(),
+        appstoreApi.categories().catch(() => [] as string[]),
+      ]);
+      setApps(nextApps);
+      setRemoteCategories(nextCategories);
     } catch {
       // 已提示
     } finally {

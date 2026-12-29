@@ -131,6 +131,7 @@ pub fn router(state: AppState) -> Router {
         .route("/logs/website", get(logs::website))
         .route("/logs/system", get(logs::system))
         .route("/apps/catalog", get(appstore::catalog))
+        .route("/apps/categories", get(appstore::categories))
         .route("/apps/template", get(appstore::template))
         .route("/apps/port-check", get(appstore::port_check))
         .route("/apps/sync", post(appstore::sync))
