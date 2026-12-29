@@ -133,4 +133,4 @@ OPENPANEL_TARGET=user@host ./deploy/deploy-bin.sh   # 指定目标机
 
 ## 许可证
 
-待定（候选：GPL-3.0 / Apache-2.0），详见项目讨论。
+本项目基于 [GNU GPL v3.0](LICENSE) 开源。
