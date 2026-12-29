@@ -81,10 +81,12 @@ if [ -n "${OPENPANEL_LOCAL_TARBALL:-}" ]; then
 else
   URL="https://github.com/${REPO}/releases/download/${OP_VERSION}/${TARBALL}"
   log "下载 ${URL}"
-  # 进度条便于观察；60 秒内低于 1KB/s 视为卡死中止，避免慢网络下挂死
-  curl -fL --retry 2 --connect-timeout 15 --speed-limit 1024 --speed-time 60 \
+  # 进度条便于观察；60 秒内低于 1KB/s 视为卡死中止，避免慢网络下挂死。
+  # GitHub release CDN 在部分网络间歇性不可达：多次重试扛过波动
+  curl -fL --retry 8 --retry-delay 2 --retry-all-errors \
+    --connect-timeout 20 --speed-limit 1024 --speed-time 60 \
     --progress-bar "${AUTH[@]}" -o "${TMP}/${TARBALL}" "${URL}" \
-    || die "下载失败（私有仓库需设置 GITHUB_TOKEN；慢网络可设 http_proxy/https_proxy，或用 OPENPANEL_LOCAL_TARBALL 离线安装）"
+    || die "下载失败（私有仓库需设置 GITHUB_TOKEN；慢网络可设 http_proxy/https_proxy 或多试几次；也可用 OPENPANEL_LOCAL_TARBALL 离线安装）"
 fi
 
 log "安装到 ${INSTALL_DIR}"
