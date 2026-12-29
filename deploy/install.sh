@@ -41,16 +41,22 @@ esac
 if ! command -v docker >/dev/null 2>&1; then
   log "安装 Docker（${PKG}）..."
   if [ "$PKG" = apt ]; then
-    apt-get update -qq
-    apt-get install -y -qq curl ca-certificates gnupg
-    install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL "https://download.docker.com/linux/${OS_ID}/gpg" \
-      | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
+    # 优先发行版自带源（国内网络通常可达），缺失时回退 Docker 官方源
+    if apt-cache show docker.io >/dev/null 2>&1; then
+      apt-get update -qq
+      apt-get install -y -qq docker.io docker-compose-v2
+    else
+      apt-get update -qq
+      apt-get install -y -qq curl ca-certificates gnupg
+      install -m 0755 -d /etc/apt/keyrings
+      curl -fsSL "https://download.docker.com/linux/${OS_ID}/gpg" \
+        | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+      echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
 https://download.docker.com/linux/${OS_ID} ${VERSION_CODENAME:-$(lsb_release -cs)} stable" \
-      > /etc/apt/sources.list.d/docker.list
-    apt-get update -qq
-    apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+        > /etc/apt/sources.list.d/docker.list
+      apt-get update -qq
+      apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    fi
   else
     dnf -y -q install dnf-plugins-core curl
     dnf config-manager --add-repo "https://download.docker.com/linux/${OS_ID}/docker-ce.repo" \
