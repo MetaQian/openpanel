@@ -62,6 +62,77 @@ fn b64url(data: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(data)
 }
 
+/// 通过 DoH（JSON API）查询 TXT 记录；多解析商兜底
+async fn query_txt_doh(name: &str) -> Option<Vec<String>> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .build()
+        .ok()?;
+    for url in [
+        // 国内优先（国内网络通常无法访问 Cloudflare/Google DoH）
+        "https://doh.pub/dns-query",
+        "https://dns.alidns.com/resolve",
+        "https://cloudflare-dns.com/dns-query",
+        "https://dns.google/resolve",
+    ] {
+        let Ok(resp) = client
+            .get(format!("{url}?name={name}&type=TXT"))
+            .header("accept", "application/dns-json")
+            .send()
+            .await
+        else {
+            continue;
+        };
+        if !resp.status().is_success() {
+            continue;
+        }
+        if let Ok(v) = resp.json::<Value>().await {
+            let mut out = Vec::new();
+            if let Some(ans) = v["Answer"].as_array() {
+                for a in ans {
+                    if let Some(d) = a["data"].as_str() {
+                        out.push(d.trim_matches('"').to_string());
+                    }
+                }
+            }
+            return Some(out);
+        }
+    }
+    None
+}
+
+/// 等待用户添加的 TXT 记录生效（每 5 秒经 DoH 查询，最长 DNS_WAIT_TIMEOUT）
+async fn wait_for_txt(
+    domain: &str,
+    expected: &str,
+    progress: &mut (dyn FnMut(String) + Send),
+) -> AppResult<()> {
+    let name = format!("_acme-challenge.{domain}");
+    let deadline = tokio::time::Instant::now() + DNS_WAIT_TIMEOUT;
+    let mut last_hint = tokio::time::Instant::now() - Duration::from_secs(61);
+    loop {
+        let found = query_txt_doh(&name)
+            .await
+            .unwrap_or_default()
+            .iter()
+            .any(|v| v == expected);
+        if found {
+            progress(format!("检测到 TXT 记录 {name} 已生效"));
+            return Ok(());
+        }
+        if tokio::time::Instant::now() > deadline {
+            return Err(AppError::Internal(anyhow::anyhow!(
+                "等待 TXT 记录超时：请确认记录 _acme-challenge.{domain} 已添加且值正确"
+            )));
+        }
+        if last_hint.elapsed() > Duration::from_secs(60) {
+            last_hint = tokio::time::Instant::now();
+            progress(format!("仍在等待 TXT 记录 {name} 生效..."));
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 账户与 JWS
 // ---------------------------------------------------------------------------
@@ -476,6 +547,8 @@ pub async fn issue(
     progress("生成证书私钥与 CSR...".into());
     let mut params = rcgen::CertificateParams::new(domains.to_vec())
         .map_err(|e| AppError::BadRequest(format!("域名不合法: {e}")))?;
+    // 空主题（标准做法）：rcgen 默认 CN "rcgen self signed cert" 会被 LE 拒绝
+    params.distinguished_name = rcgen::DistinguishedName::new();
     params.key_usages = vec![rcgen::KeyUsagePurpose::DigitalSignature];
     params.extended_key_usages = vec![
         rcgen::ExtendedKeyUsagePurpose::ServerAuth,
@@ -654,6 +727,8 @@ async fn run_challenges(
                     "域名 {identifier}: 请添加 TXT 记录  _acme-challenge.{identifier}  =  {value}"
                 ));
                 progress("等待 DNS 生效（最长 10 分钟，添加记录后无需其他操作）...".into());
+                // 手动 DNS-01：先等 TXT 记录生效，再通知 LE 验证（顺序反了会立即失败）
+                wait_for_txt(&identifier, &value, progress).await?;
             }
         }
         // 通知 ACME 服务器开始验证
@@ -723,10 +798,12 @@ fn parse_validity(cert_pem: &str) -> AppResult<(String, String)> {
         .map_err(|e| AppError::Internal(anyhow::anyhow!("解析证书失败: {e}")))?;
     let fmt = |t: ASN1Time| -> String {
         let dt = t.to_datetime();
+        // time::Month 是枚举（Display 为英文月名），转数字再格式化
+        let month: u8 = dt.month().into();
         format!(
             "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
             dt.year(),
-            dt.month(),
+            month,
             dt.day(),
             dt.hour(),
             dt.minute(),
