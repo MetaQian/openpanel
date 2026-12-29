@@ -105,7 +105,6 @@ RestartSec=3
 Environment=RUST_LOG=openpanel_server=info,sqlx=warn
 Environment=OPENPANEL_DATA_DIR=${INSTALL_DIR}/data
 Environment=OPENPANEL_STATIC_DIR=${INSTALL_DIR}/web/dist
-Environment=OPENPANEL_APPS_REGISTRY=https://registry.jaricloud.ccwu.cc
 
 [Install]
 WantedBy=multi-user.target
