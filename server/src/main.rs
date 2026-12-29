@@ -42,6 +42,13 @@ async fn main() -> anyhow::Result<()> {
         state.config.apps_registry_url.clone(),
     );
 
+    // SSL 证书自动续期（每 24 小时检查，到期前 30 天续期）
+    service::acme::spawn_renewal(
+        state.db.clone(),
+        state.config.data_dir.clone(),
+        state.config.acme_staging,
+    );
+
     let addr = format!("{}:{}", state.config.host, state.config.port);
     let app = api::router(state).layer(CorsLayer::permissive());
 

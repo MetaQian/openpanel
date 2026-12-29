@@ -272,7 +272,12 @@ async fn config_test() -> AppResult<()> {
     Ok(())
 }
 
-async fn reload() -> AppResult<()> {
+/// nginx 是否正在运行
+pub async fn is_active() -> bool {
+    status().await.map(|s| s.active).unwrap_or(false)
+}
+
+pub(crate) async fn reload() -> AppResult<()> {
     run("systemctl", &["reload", "nginx"]).await?;
     Ok(())
 }
@@ -679,12 +684,53 @@ pub async fn put_conf(name: &str, content: &str) -> AppResult<()> {
 // 证书
 // ---------------------------------------------------------------------------
 
+#[derive(sqlx::FromRow)]
+struct CertRow {
+    id: i64,
+    name: String,
+    created_at: String,
+    source: String,
+    domains: String,
+    issuer: String,
+    not_before: String,
+    not_after: String,
+    challenge: String,
+    last_renewed_at: String,
+}
+
+fn cert_row_to_dto(r: CertRow) -> NginxCert {
+    NginxCert {
+        id: r.id,
+        name: r.name,
+        created_at: r.created_at,
+        source: r.source,
+        domains: serde_json::from_str(&r.domains).unwrap_or_default(),
+        issuer: r.issuer,
+        not_before: r.not_before,
+        not_after: r.not_after,
+        challenge: r.challenge,
+        last_renewed_at: r.last_renewed_at,
+    }
+}
+
 pub async fn list_certs(pool: &SqlitePool) -> AppResult<Vec<NginxCert>> {
-    let certs =
-        sqlx::query_as::<_, NginxCert>("SELECT id, name, created_at FROM nginx_certs ORDER BY id")
-            .fetch_all(pool)
-            .await?;
-    Ok(certs)
+    let rows = sqlx::query_as::<_, CertRow>(
+        "SELECT id, name, created_at, source, domains, issuer, not_before, not_after, challenge, last_renewed_at FROM nginx_certs ORDER BY id",
+    )
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.into_iter().map(cert_row_to_dto).collect())
+}
+
+/// 按 id 读取证书（ACME 续期/绑定用）
+pub async fn find_cert(pool: &SqlitePool, id: i64) -> AppResult<Option<NginxCert>> {
+    let row = sqlx::query_as::<_, CertRow>(
+        "SELECT id, name, created_at, source, domains, issuer, not_before, not_after, challenge, last_renewed_at FROM nginx_certs WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(cert_row_to_dto))
 }
 
 pub async fn create_cert(
@@ -711,9 +757,9 @@ pub async fn create_cert(
     use std::os::unix::fs::PermissionsExt;
     let _ = tokio::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600)).await;
 
-    let cert = sqlx::query_as::<_, NginxCert>(
+    let row = sqlx::query_as::<_, CertRow>(
         "INSERT INTO nginx_certs (name, cert_path, key_path) VALUES (?, ?, ?)
-         RETURNING id, name, created_at",
+         RETURNING id, name, created_at, source, domains, issuer, not_before, not_after, challenge, last_renewed_at",
     )
     .bind(name)
     .bind(cert_path.to_string_lossy().to_string())
@@ -727,6 +773,7 @@ pub async fn create_cert(
             AppError::Internal(e.into())
         }
     })?;
+    let cert = cert_row_to_dto(row);
     tracing::info!("上传证书: {name}");
     Ok(cert)
 }

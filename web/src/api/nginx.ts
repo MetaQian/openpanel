@@ -38,4 +38,7 @@ export const nginxApi = {
   createCert: (body: { name: string; cert: string; key: string }) =>
     api.post<NginxCert>('/nginx/certs', body),
   deleteCert: (id: number) => api.del<void>(`/nginx/certs/${id}`),
+  acmeApply: (body: { domains: string[]; email?: string; challenge: string; name?: string }) =>
+    api.post<string>('/nginx/certs/acme/apply', body),
+  renewCert: (id: number) => api.post<string>(`/nginx/certs/${id}/renew`),
 };

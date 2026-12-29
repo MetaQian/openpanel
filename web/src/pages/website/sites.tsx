@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
-  Collapse,
   Drawer,
   Input,
   Popconfirm,
@@ -18,6 +17,7 @@ import {
 } from 'antd';
 import type { TableProps } from 'antd';
 import { PlusOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { nginxApi } from '../../api/nginx';
 import type { NginxCert, NginxStatus, Website } from '../../api/types';
@@ -26,6 +26,7 @@ import InstallGuide from '../../components/InstallGuide';
 const SPA_REWRITE = 'try_files $uri $uri/ /index.html;';
 
 export default function SitesPage() {
+  const navigate = useNavigate();
   const [status, setStatus] = useState<NginxStatus | null>(null);
   const [items, setItems] = useState<Website[]>([]);
   const [loading, setLoading] = useState(false);
@@ -63,8 +64,6 @@ export default function SitesPage() {
 
   // 证书
   const [certs, setCerts] = useState<NginxCert[]>([]);
-  const [certForm, setCertForm] = useState({ name: '', cert: '', key: '' });
-  const [certSaving, setCertSaving] = useState(false);
 
   // 日志 / 配置
   const [logsText, setLogsText] = useState<string | null>(null);
@@ -192,35 +191,6 @@ export default function SitesPage() {
     try {
       await nginxApi.setDefault(site.id);
       message.success(`已将 ${site.name} 设为默认站点`);
-      void load();
-    } catch {
-      // 已提示
-    }
-  };
-
-  const uploadCert = async () => {
-    setCertSaving(true);
-    try {
-      await nginxApi.createCert({
-        name: certForm.name.trim(),
-        cert: certForm.cert,
-        key: certForm.key,
-      });
-      message.success('证书已上传');
-      setCertForm({ name: '', cert: '', key: '' });
-      setCerts(await nginxApi.certs());
-    } catch {
-      // 已提示
-    } finally {
-      setCertSaving(false);
-    }
-  };
-
-  const removeCert = async (id: number) => {
-    try {
-      await nginxApi.deleteCert(id);
-      message.success('证书已删除');
-      setCerts(await nginxApi.certs());
       void load();
     } catch {
       // 已提示
@@ -422,77 +392,11 @@ export default function SitesPage() {
                   onChange={(v) => setDraft({ ...draft, forceHttps: v })}
                 />
               </Space>
-              <Collapse
-                size="small"
-                items={[
-                  {
-                    key: 'upload',
-                    label: '上传证书',
-                    children: (
-                      <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                        <Input
-                          placeholder="证书名称"
-                          value={certForm.name}
-                          onChange={(e) => setCertForm({ ...certForm, name: e.target.value })}
-                        />
-                        <Input.TextArea
-                          rows={4}
-                          placeholder="-----BEGIN CERTIFICATE----- ..."
-                          value={certForm.cert}
-                          onChange={(e) => setCertForm({ ...certForm, cert: e.target.value })}
-                          style={{ fontFamily: 'monospace', fontSize: 12 }}
-                        />
-                        <Input.TextArea
-                          rows={4}
-                          placeholder="-----BEGIN PRIVATE KEY----- ..."
-                          value={certForm.key}
-                          onChange={(e) => setCertForm({ ...certForm, key: e.target.value })}
-                          style={{ fontFamily: 'monospace', fontSize: 12 }}
-                        />
-                        <Button
-                          type="primary"
-                          loading={certSaving}
-                          onClick={() => void uploadCert()}
-                        >
-                          上传
-                        </Button>
-                      </Space>
-                    ),
-                  },
-                  {
-                    key: 'list',
-                    label: `已上传证书（${certs.length}）`,
-                    children: (
-                      <Space direction="vertical" style={{ width: '100%' }}>
-                        {certs.map((c) => (
-                          <Space key={c.id} style={{ width: '100%', justifyContent: 'space-between' }}>
-                            <span>
-                              {c.name}
-                              <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
-                                {dayjs(c.createdAt).format('YYYY-MM-DD')}
-                              </Typography.Text>
-                            </span>
-                            <Popconfirm
-                              title="删除该证书？"
-                              onConfirm={() => void removeCert(c.id)}
-                              okText="删除"
-                              okButtonProps={{ danger: true }}
-                              cancelText="取消"
-                            >
-                              <Button type="link" size="small" danger>
-                                删除
-                              </Button>
-                            </Popconfirm>
-                          </Space>
-                        ))}
-                        {!certs.length && (
-                          <Typography.Text type="secondary">暂无证书</Typography.Text>
-                        )}
-                      </Space>
-                    ),
-                  },
-                ]}
-              />
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                证书的申请、上传与续期统一在
+                <Typography.Link onClick={() => navigate('/website/ssl')}> SSL 证书 </Typography.Link>
+                页面管理
+              </Typography.Text>
             </Space>
           ),
         },

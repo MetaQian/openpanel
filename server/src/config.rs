@@ -23,6 +23,8 @@ pub struct Config {
     pub monitor_retention_days: u64,
     /// JWT 签名密钥；为空时自动生成并保存到 {data_dir}/secret.key
     pub jwt_secret: Option<String>,
+    /// ACME 使用 Let's Encrypt Staging 环境（测试用，避免触发生产限频）
+    pub acme_staging: bool,
 }
 
 impl Default for Config {
@@ -38,6 +40,7 @@ impl Default for Config {
             monitor_retention_days: 7,
             apps_registry_url: None,
             jwt_secret: None,
+            acme_staging: false,
         }
     }
 }
@@ -86,6 +89,9 @@ impl Config {
             } else {
                 Some(v.trim().to_string())
             };
+        }
+        if let Ok(v) = std::env::var("OPENPANEL_ACME_STAGING") {
+            config.acme_staging = matches!(v.trim(), "1" | "true" | "yes" | "on");
         }
 
         // 默认静态资源目录：./web/dist（存在时启用）

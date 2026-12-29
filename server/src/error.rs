@@ -59,6 +59,14 @@ impl From<serde_json::Error> for AppError {
 }
 
 impl AppError {
+    /// 日志/任务进度用：Internal 错误透出底层原因，其余原样返回
+    pub fn detail(&self) -> String {
+        match self {
+            AppError::Internal(err) => format!("{err:#}"),
+            other => other.to_string(),
+        }
+    }
+
     fn parts(&self) -> (StatusCode, i32) {
         match self {
             AppError::Unauthenticated => (StatusCode::UNAUTHORIZED, 40100),

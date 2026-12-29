@@ -272,7 +272,7 @@ pub const DEFAULT_CATEGORIES: [&str; 4] = ["数据库", "Web", "监控", "工具
 /// 整理待持久化的分类：优先线上列表，缺失时用默认列表，最后补上应用引用但未列出的分类
 fn merged_categories(remote: Option<&[String]>, apps: &[RemoteApp]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let mut push = |name: &str, out: &mut Vec<String>| {
+    let push = |name: &str, out: &mut Vec<String>| {
         let name = name.trim();
         if !name.is_empty() && !out.iter().any(|c| c == name) {
             out.push(name.to_string());

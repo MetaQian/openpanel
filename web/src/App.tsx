@@ -26,6 +26,7 @@ import DatabasePage from './pages/database';
 import CronJobPage from './pages/cronjob';
 import TerminalPage from './pages/container/terminal';
 import SitesPage from './pages/website/sites';
+import SslPage from './pages/website/ssl';
 import ResolvedPage from './pages/placeholder';
 import { useAuthStore } from './stores/auth';
 
@@ -90,6 +91,7 @@ export default function App() {
         <Route path="container/compose" element={<ComposePage />} />
         <Route path="container/terminal" element={<TerminalPage />} />
         <Route path="website/sites" element={<SitesPage />} />
+        <Route path="website/ssl" element={<SslPage />} />
         <Route path="cronjob" element={<CronJobPage />} />
         <Route path="toolbox" element={<ToolboxPage />} />
         <Route path="appstore" element={<AppStorePage />} />

@@ -80,13 +80,43 @@ pub struct NginxStatus {
     pub version: Option<String>,
 }
 
-/// 上传的 SSL 证书
-#[derive(Debug, sqlx::FromRow, Serialize)]
+/// SSL 证书（手动上传或 ACME 签发）
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NginxCert {
     pub id: i64,
     pub name: String,
     pub created_at: String,
+    /// manual | acme
+    pub source: String,
+    /// ACME 证书覆盖的域名列表
+    pub domains: Vec<String>,
+    /// 签发机构（ACME 证书）
+    pub issuer: String,
+    /// 生效时间（UTC）
+    pub not_before: String,
+    /// 到期时间（UTC）
+    pub not_after: String,
+    /// 验证方式 http | dns（ACME 证书）
+    pub challenge: String,
+    /// 最近一次自动续期时间
+    pub last_renewed_at: String,
+}
+
+/// ACME 证书申请请求
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcmeApplyRequest {
+    /// 域名列表（支持 *.example.com 泛域名，泛域名仅支持 DNS 验证）
+    pub domains: Vec<String>,
+    /// 联系邮箱（可选，LE 账户用）
+    #[serde(default)]
+    pub email: Option<String>,
+    /// 验证方式：http | dns
+    pub challenge: String,
+    /// 证书名称（可选，默认取主域名）
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

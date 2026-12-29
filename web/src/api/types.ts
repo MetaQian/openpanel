@@ -499,11 +499,21 @@ export interface NginxStatus {
   version: string | null;
 }
 
-/** 上传的 SSL 证书 */
+/** SSL 证书（手动上传或 ACME 签发） */
 export interface NginxCert {
   id: number;
   name: string;
   createdAt: string;
+  /** manual | acme */
+  source: string;
+  /** ACME 证书域名列表 */
+  domains: string[];
+  issuer: string;
+  notBefore: string;
+  notAfter: string;
+  /** http | dns（ACME 证书验证方式） */
+  challenge: string;
+  lastRenewedAt: string;
 }
 
 /** 计划任务 */
