@@ -113,10 +113,13 @@ export default function SslPage() {
       if (typeof r === 'string') {
         setTaskTitle(`证书 ${c.name} 续期`);
         setTaskId(r);
-      } else {
+      } else if (r && Array.isArray((r as DnsPrepareResult).challenges)) {
         // DNS 证书：同样走解析记录引导
-        setDnsState(r);
+        setDnsState(r as DnsPrepareResult);
         setApplyOpen(true);
+      } else {
+        // 响应结构异常（多为浏览器缓存了旧版页面）：明确提示而不是静默
+        message.error('续期响应异常，请强制刷新页面（Cmd/Ctrl+Shift+R）后重试');
       }
     } catch {
       // 已提示
