@@ -50,9 +50,9 @@ make dev-web
 
 ### 线上应用仓库
 
-应用商店的应用信息来自线上软件仓库（默认公共仓库
-<https://registry.jaricloud.ccwu.cc>，源码见
-[openpanel-apps-registry](https://github.com/MetaQian/openpanel-apps-registry)）。
+应用商店的应用信息来自线上软件仓库，源码见
+[openpanel-apps-registry](https://github.com/MetaQian/openpanel-apps-registry)；
+部署后可在「面板设置 → 线上应用仓库」填写自己的仓库地址。
 
 - 仓库地址可在「设置 → 线上应用仓库」修改（DB 持久化，改完即生效），
   留空则仅使用内置模板；也可用环境变量 `OPENPANEL_APPS_REGISTRY` 指定默认值

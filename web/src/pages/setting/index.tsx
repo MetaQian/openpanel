@@ -192,7 +192,7 @@ export default function SettingPage() {
           </Space>
           <div style={{ marginTop: 8, fontSize: 12, color: '#646a73' }}>
             应用商店从该地址同步应用信息（打开商店及每 10 分钟自动同步）；留空则仅用内置模板。
-            默认公共仓库：<a href="https://registry.jaricloud.ccwu.cc" target="_blank" rel="noreferrer">https://registry.jaricloud.ccwu.cc</a>
+            仓库源码见 openpanel-apps-registry。
           </div>
         </Card>
         <Card title="修改密码" size="small">
