@@ -474,7 +474,14 @@ function InstalledTab() {
                   ) : null}
                 </div>
                 {row.hostPort && row.externalAccess ? (
-                  <div style={{ marginBottom: 6 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: 6,
+                      marginBottom: 6,
+                    }}
+                  >
                     <Typography.Link
                       href={`http://${window.location.hostname}:${row.hostPort}`}
                       target="_blank"
