@@ -203,6 +203,7 @@ function CatalogTab({ onInstalled }: { onInstalled: () => void }) {
           <Col xs={24} sm={12} xl={8} key={app.key}>
             <Card
               size="small"
+              style={{ height: '100%' }}
               title={app.name}
               extra={
                 <Button type="primary" size="small" onClick={() => openInstall(app)}>
@@ -427,6 +428,7 @@ function InstalledTab() {
           <Col xs={24} sm={12} xl={8} key={row.id}>
             <Card
               size="small"
+              style={{ height: '100%' }}
               title={
                 <Space>
                   <span>{row.name}</span>
