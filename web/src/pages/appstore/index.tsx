@@ -457,7 +457,7 @@ function InstalledTab() {
                     </Tag>
                   ) : null}
                 </Space>
-                {row.hostPort ? (
+                {row.hostPort && row.externalAccess ? (
                   <Typography.Link
                     href={`http://${window.location.hostname}:${row.hostPort}`}
                     target="_blank"
