@@ -154,61 +154,66 @@ export default function SystemPage() {
     </div>
   );
 
+  const rowLabel = (text: string) => (
+    <Typography.Text style={{ width: 80, flexShrink: 0 }}>{text}</Typography.Text>
+  );
+
   const timeSection = (
     <div style={{ maxWidth: 560 }}>
-          <Space size={8} style={{ display: 'flex' }} wrap>
-            <Typography.Text strong>时间与 NTP</Typography.Text>
-            {time && (
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {time.now}（{time.timezone}）· NTP{' '}
-                {time.ntp ? (time.synchronized ? '已同步' : '已开启未同步') : '关闭'}
-              </Typography.Text>
-            )}
-          </Space>
-          <Space style={{ display: 'flex', marginTop: 8 }} wrap>
-            <Typography.Text type="secondary">NTP 同步</Typography.Text>
-            <Switch checked={ntpOn} onChange={setNtpOn} />
-            <Input
-              style={{ width: 260 }}
-              value={ntpText}
-              onChange={(e) => setNtpText(e.target.value)}
-              placeholder="NTP 服务器，空格分隔"
-            />
-            <Button
-              loading={busy}
-              onClick={() =>
-                void run(
-                  () =>
-                    quickApi.timeSetNtp(
-                      ntpOn,
-                      ntpText
-                        .split(/[\s,]+/)
-                        .map((x) => x.trim())
-                        .filter(Boolean),
-                    ),
-                  '时间设置已保存',
-                )
-              }
-            >
-              保存 NTP
-            </Button>
-          </Space>
-          <Space style={{ display: 'flex', marginTop: 8 }} wrap>
-            <Input
-              style={{ width: 260 }}
-              value={setTimeText}
-              onChange={(e) => setSetTimeText(e.target.value)}
-              placeholder="2026-12-30 12:00:00"
-            />
-            <Popconfirm
-              title="手动设置系统时间？建议先关闭 NTP。"
-              onConfirm={() => void run(() => quickApi.timeSet(setTimeText), '系统时间已设置')}
-            >
-              <Button danger loading={busy}>
-                设置时间
-              </Button>
-            </Popconfirm>
-          </Space>
+      {time && (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          当前时间 {time.now}（{time.timezone}）· NTP{' '}
+          {time.ntp ? (time.synchronized ? '已同步' : '已开启未同步') : '关闭'}
+        </Typography.Text>
+      )}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
+        {rowLabel('NTP 同步')}
+        <Switch checked={ntpOn} onChange={setNtpOn} />
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 12 }}>
+        {rowLabel('NTP 服务器')}
+        <Input
+          style={{ width: 300 }}
+          value={ntpText}
+          onChange={(e) => setNtpText(e.target.value)}
+          placeholder="空格分隔，如 ntp.aliyun.com"
+        />
+        <Button
+          loading={busy}
+          onClick={() =>
+            void run(
+              () =>
+                quickApi.timeSetNtp(
+                  ntpOn,
+                  ntpText
+                    .split(/[\s,]+/)
+                    .map((x) => x.trim())
+                    .filter(Boolean),
+                ),
+              '时间设置已保存',
+            )
+          }
+        >
+          保存 NTP
+        </Button>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 12 }}>
+        {rowLabel('手动时间')}
+        <Input
+          style={{ width: 300 }}
+          value={setTimeText}
+          onChange={(e) => setSetTimeText(e.target.value)}
+          placeholder="YYYY-MM-DD HH:MM:SS"
+        />
+        <Popconfirm
+          title="手动设置系统时间？建议先关闭 NTP 同步。"
+          onConfirm={() => void run(() => quickApi.timeSet(setTimeText), '系统时间已设置')}
+        >
+          <Button danger loading={busy}>
+            设置时间
+          </Button>
+        </Popconfirm>
+      </div>
     </div>
   );
 
