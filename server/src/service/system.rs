@@ -85,6 +85,7 @@ pub async fn system_info() -> AppResult<SystemInfo> {
         .map_err(|e| AppError::Internal(anyhow::anyhow!("系统信息获取失败: {e}")))?;
     sys.refresh_cpu_usage();
     Ok(SystemInfo {
+        version: env!("CARGO_PKG_VERSION").to_string(),
         hostname: hostname().await.unwrap_or_default(),
         os_name: sysinfo::System::name().unwrap_or_default(),
         os_version: sysinfo::System::os_version().unwrap_or_default(),

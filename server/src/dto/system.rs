@@ -12,6 +12,7 @@ pub struct SystemInfo {
     pub cpu_cores: usize,
     pub timezone: String,
     pub ntp: String,
+    pub version: String,
 }
 
 #[derive(Debug, Deserialize)]

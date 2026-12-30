@@ -343,6 +343,7 @@ export interface TaskState {
 
 /** 系统信息 */
 export interface SystemInfo {
+  version: string;
   hostname: string;
   osName: string;
   osVersion: string;
@@ -630,4 +631,21 @@ export interface Snapshot {
   size: number;
   version: string;
   createdAt: string;
+}
+
+/** 面板自更新检查 */
+export interface UpdateChangelog {
+  added: string[];
+  changed: string[];
+  fixed: string[];
+  other: string[];
+}
+
+export interface UpdateCheck {
+  current: string;
+  latest: string;
+  available: boolean;
+  url: string;
+  publishedAt: string;
+  changelog: UpdateChangelog;
 }

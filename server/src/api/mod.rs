@@ -19,6 +19,7 @@ pub mod nginx;
 pub mod process;
 pub mod runtime;
 pub mod snapshot;
+pub mod update;
 pub mod ssh;
 pub mod ssl;
 pub mod system;
@@ -84,6 +85,8 @@ pub fn router(state: AppState) -> Router {
         .route("/system/network", get(system::network))
         .route("/system/disks", get(system::disks))
         .route("/system/restart", post(system::restart))
+        .route("/system/update/check", get(update::check))
+        .route("/system/update/run", post(update::run))
         .route("/ssh/status", get(ssh::status))
         .route("/ssh/sessions", get(ssh::sessions))
         .route("/ssh/logins", get(ssh::logins))

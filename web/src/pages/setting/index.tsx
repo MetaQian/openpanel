@@ -4,6 +4,7 @@ import {
   Card,
   Descriptions,
   Input,
+  Popconfirm,
   Space,
   Tag,
   Typography,
@@ -11,6 +12,8 @@ import {
 } from 'antd';
 import { SaveOutlined } from '@ant-design/icons';
 import { systemApi } from '../../api/system';
+import { updateApi } from '../../api/update';
+import type { UpdateCheck } from '../../api/types';
 import { appstoreApi } from '../../api/appstore';
 import { authApi } from '../../api/auth';
 import type { SystemInfo } from '../../api/types';
@@ -27,6 +30,50 @@ export default function SettingPage() {
   const [pwdNew, setPwdNew] = useState('');
   const [pwdConfirm, setPwdConfirm] = useState('');
   const [savingPwd, setSavingPwd] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheck | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [updating, setUpdating] = useState(false);
+
+  const doCheck = async () => {
+    setChecking(true);
+    try {
+      setUpdateInfo(await updateApi.check());
+    } catch {
+      // 已提示
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const doUpdate = async () => {
+    setUpdating(true);
+    try {
+      await updateApi.run();
+      message.loading({ content: '更新中，面板即将重启…', key: 'update', duration: 0 });
+      const current = updateInfo?.current ?? '';
+      for (let i = 0; i < 60; i += 1) {
+        await new Promise((r) => setTimeout(r, 2000));
+        try {
+          const res = await fetch('/api/v1/health');
+          if (res.ok) {
+            const d = await res.json();
+            if (d.version && d.version !== current) {
+              message.success({ content: '更新完成', key: 'update' });
+              window.location.reload();
+              return;
+            }
+          }
+        } catch {
+          // 重启期间忽略
+        }
+      }
+      message.warning({ content: '面板暂未恢复，请稍后手动刷新', key: 'update' });
+      setUpdating(false);
+    } catch {
+      // 已提示
+      setUpdating(false);
+    }
+  };
 
   const savePwd = async () => {
     if (pwdNew !== pwdConfirm) {
@@ -119,6 +166,75 @@ export default function SettingPage() {
         </Typography.Title>
       </div>
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        <Card title="版本与更新" size="small">
+          <Space wrap style={{ marginBottom: updateInfo ? 12 : 0 }}>
+            <Tag color="blue">当前 v{info?.version ?? '?'}</Tag>
+            {updateInfo && (
+              <Tag color={updateInfo.available ? 'orange' : 'green'}>
+                {updateInfo.available ? `最新版本 v${updateInfo.latest}` : '已是最新'}
+              </Tag>
+            )}
+            <Button size="small" loading={checking} onClick={() => void doCheck()}>
+              检查更新
+            </Button>
+            {updateInfo?.available && (
+              <Popconfirm
+                title="立即更新？面板将在文件替换后自动重启。"
+                onConfirm={() => void doUpdate()}
+                okText="更新"
+                cancelText="取消"
+              >
+                <Button size="small" type="primary" loading={updating}>
+                  立即更新
+                </Button>
+              </Popconfirm>
+            )}
+          </Space>
+          {updateInfo && (updateInfo.changelog.added.length || updateInfo.changelog.changed.length || updateInfo.changelog.fixed.length || updateInfo.changelog.other.length) > 0 && (
+            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+              {updateInfo.changelog.added.length > 0 && (
+                <div>
+                  <Tag color="green">新增</Tag>
+                  <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+                    {updateInfo.changelog.added.map((x, i) => (
+                      <li key={i}>{x}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {updateInfo.changelog.changed.length > 0 && (
+                <div>
+                  <Tag color="blue">修改</Tag>
+                  <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+                    {updateInfo.changelog.changed.map((x, i) => (
+                      <li key={i}>{x}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {updateInfo.changelog.fixed.length > 0 && (
+                <div>
+                  <Tag color="orange">修复</Tag>
+                  <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+                    {updateInfo.changelog.fixed.map((x, i) => (
+                      <li key={i}>{x}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {updateInfo.changelog.other.length > 0 && (
+                <div>
+                  <Tag>其他</Tag>
+                  <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+                    {updateInfo.changelog.other.map((x, i) => (
+                      <li key={i}>{x}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </Space>
+          )}
+        </Card>
         <Card title="系统信息" size="small">
           <Descriptions
             column={{ xs: 1, sm: 2 }}

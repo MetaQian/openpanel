@@ -134,3 +134,8 @@ OPENPANEL_TARGET=user@host ./deploy/deploy-bin.sh   # 指定目标机
 ## 许可证
 
 本项目基于 [GNU GPL v3.0](LICENSE) 开源。
+
+## 发布说明格式
+
+Release 说明按 `docs/release-template.md` 的分类书写（新增 / 修改 / 修复 / 其他）；
+面板内置的自更新页会解析这些分节并分类展示 changelog。

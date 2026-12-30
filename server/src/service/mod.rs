@@ -14,6 +14,7 @@ pub mod nginx;
 pub mod monitor;
 pub mod process;
 pub mod runtime;
+pub mod update;
 pub mod snapshot;
 pub mod ssh;
 pub mod stats;
