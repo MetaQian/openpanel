@@ -220,7 +220,6 @@ export default function SystemPage() {
         </Typography.Title>
       </div>
       <Tabs
-        tabPosition="left"
         items={[
           { key: 'dns', label: 'DNS 服务器', children: dnsSection },
           { key: 'swap', label: 'Swap', children: swapSection },
