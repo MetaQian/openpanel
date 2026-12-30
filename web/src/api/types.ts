@@ -554,6 +554,7 @@ export interface RuntimeEnv {
   restartPolicy: string;
   containerName: string;
   status: string;
+  lastError: string;
   createdAt: string;
 }
 

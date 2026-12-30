@@ -77,6 +77,7 @@ struct Row {
     mount_dirs: String,
     restart_policy: String,
     container_name: String,
+    last_error: String,
     created_at: String,
 }
 
@@ -99,13 +100,14 @@ fn to_dto(r: &Row, status: &str) -> RuntimeEnv {
         restart_policy: r.restart_policy.clone(),
         container_name: r.container_name.clone(),
         status: status.to_string(),
+        last_error: r.last_error.clone(),
         created_at: r.created_at.clone(),
     }
 }
 
 async fn load_row(pool: &SqlitePool, id: i64) -> AppResult<Row> {
     sqlx::query_as::<_, Row>(
-        "SELECT id, name, type, version, image, source_dir, run_cmd, port, env, mount_dirs, restart_policy, container_name, created_at FROM runtime_envs WHERE id = ?",
+        "SELECT id, name, type, version, image, source_dir, run_cmd, port, env, mount_dirs, restart_policy, container_name, last_error, created_at FROM runtime_envs WHERE id = ?",
     )
         .bind(id)
         .fetch_optional(pool)
@@ -148,7 +150,7 @@ async fn container_status(docker: &DockerService, names: &[String]) -> HashMap<S
 
 pub async fn list(docker: &DockerService, pool: &SqlitePool) -> AppResult<Vec<RuntimeEnv>> {
     let rows = sqlx::query_as::<_, Row>(
-        "SELECT id, name, type, version, image, source_dir, run_cmd, port, env, mount_dirs, restart_policy, container_name, created_at FROM runtime_envs ORDER BY id",
+        "SELECT id, name, type, version, image, source_dir, run_cmd, port, env, mount_dirs, restart_policy, container_name, last_error, created_at FROM runtime_envs ORDER BY id",
     )
         .fetch_all(pool)
         .await?;
@@ -323,8 +325,23 @@ fn spawn_provision(docker: Arc<DockerService>, pool: SqlitePool, id: i64) {
         let Ok(row) = load_row(&pool, id).await else {
             return;
         };
-        if let Err(e) = provision(&docker, &row).await {
-            tracing::error!("运行环境 {} 容器初始化失败: {}", row.name, e);
+        match provision(&docker, &row).await {
+            Ok(()) => {
+                let _ = sqlx::query("UPDATE runtime_envs SET last_error = '' WHERE id = ?")
+                    .bind(id)
+                    .execute(&pool)
+                    .await;
+            }
+            Err(e) => {
+                let detail = e.detail();
+                tracing::error!("运行环境 {} 容器初始化失败: {}", row.name, detail);
+                let _ =
+                    sqlx::query("UPDATE runtime_envs SET last_error = ? WHERE id = ?")
+                        .bind(detail)
+                        .bind(id)
+                        .execute(&pool)
+                        .await;
+            }
         }
     });
 }

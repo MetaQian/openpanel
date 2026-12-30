@@ -33,6 +33,8 @@ pub struct RuntimeEnv {
     pub container_name: String,
     /// running | exited | missing | 其他容器状态
     pub status: String,
+    /// 最近一次容器初始化失败原因（空表示无）
+    pub last_error: String,
     pub created_at: String,
 }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
+  Tooltip,
   Drawer,
   Input,
   Modal,
@@ -252,7 +253,16 @@ export default function RuntimePage() {
     {
       title: '状态',
       dataIndex: 'status',
-      render: (s: string) => <StatusTag status={s} />,
+      render: (s: string, r) => (
+        <Space size={4}>
+          <StatusTag status={s} />
+          {s === 'missing' && r.lastError && (
+            <Tooltip title={r.lastError}>
+              <Tag color="red">初始化失败</Tag>
+            </Tooltip>
+          )}
+        </Space>
+      ),
     },
     {
       title: '端口',
