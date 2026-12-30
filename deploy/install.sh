@@ -68,6 +68,18 @@ systemctl enable --now docker
 docker compose version >/dev/null 2>&1 || \
   echo "警告: 未检测到 docker compose 插件，容器/编排功能将不可用" >&2
 
+# ---------- nginx（网站模块依赖） ----------
+if ! command -v nginx >/dev/null 2>&1; then
+  log "安装 nginx..."
+  if [ "$PKG" = apt ]; then
+    apt-get update -qq
+    apt-get install -y -qq nginx
+  else
+    dnf -y -q install nginx
+  fi
+fi
+systemctl enable nginx
+
 # ---------- 下载预编译包 ----------
 AUTH=()
 [ -n "${GITHUB_TOKEN:-}" ] && AUTH=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
