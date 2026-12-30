@@ -621,3 +621,13 @@ export interface Fail2banInfo {
   banned: string[];
   totalBanned: number;
 }
+
+/** 面板快照 */
+export interface Snapshot {
+  id: number;
+  name: string;
+  note: string;
+  size: number;
+  version: string;
+  createdAt: string;
+}

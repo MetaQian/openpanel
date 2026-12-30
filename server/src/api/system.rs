@@ -39,3 +39,14 @@ pub async fn network(_user: AuthUser) -> AppResult<Json<NetworkInfoDto>> {
 pub async fn disks(_user: AuthUser) -> AppResult<Json<Vec<DiskEntry>>> {
     Ok(Json(system::disk_list().await?))
 }
+
+/// POST /api/v1/system/restart —— 重启面板服务（快照恢复后应用用）
+pub async fn restart(_user: AuthUser) -> AppResult<Json<()>> {
+    // 延迟一点再重启，让响应先返回
+    tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+        let _ = crate::service::system::run("systemctl", &["restart", "openpanel.service"]).await;
+    });
+    tracing::info!("收到重启请求，0.8s 后重启面板服务");
+    Ok(Json(()))
+}

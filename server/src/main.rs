@@ -23,6 +23,8 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let config = config::Config::load()?;
+    // 快照恢复：启动时先应用待恢复内容（数据库替换 + 目录合并）
+    service::snapshot::apply_pending_restore(&config.data_dir);
     let state = AppState::init(config).await?;
 
     // 监控历史采样任务

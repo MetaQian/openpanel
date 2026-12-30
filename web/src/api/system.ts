@@ -8,3 +8,7 @@ export const systemApi = {
   network: () => api.get<NetworkInfoDto>('/system/network'),
   disks: () => api.get<DiskEntry[]>('/system/disks'),
 };
+
+export const systemExtraApi = {
+  restart: () => api.post<void>('/system/restart'),
+};

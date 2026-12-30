@@ -18,6 +18,7 @@ pub mod logs;
 pub mod nginx;
 pub mod process;
 pub mod runtime;
+pub mod snapshot;
 pub mod ssh;
 pub mod ssl;
 pub mod system;
@@ -82,6 +83,7 @@ pub fn router(state: AppState) -> Router {
         .route("/system/timezone", post(system::set_timezone))
         .route("/system/network", get(system::network))
         .route("/system/disks", get(system::disks))
+        .route("/system/restart", post(system::restart))
         .route("/ssh/status", get(ssh::status))
         .route("/ssh/sessions", get(ssh::sessions))
         .route("/ssh/logins", get(ssh::logins))
@@ -167,6 +169,10 @@ pub fn router(state: AppState) -> Router {
             get(toolbox::hosts_list).post(toolbox::hosts_add),
         )
         .route("/toolbox/hosts/delete", post(toolbox::hosts_delete))
+        .route("/snapshots", get(snapshot::list).post(snapshot::create))
+        .route("/snapshots/{id}/download", get(snapshot::download))
+        .route("/snapshots/{id}/restore", post(snapshot::restore))
+        .route("/snapshots/{id}", axum::routing::delete(snapshot::remove))
         .route("/toolbox/dns", get(toolbox::dns_info).put(toolbox::dns_set))
         .route("/toolbox/swap", get(toolbox::swap_info))
         .route("/toolbox/swap/create", post(toolbox::swap_create))
