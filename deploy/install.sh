@@ -9,7 +9,7 @@
 # 已有数据目录 /opt/openpanel/data 不会被触碰。
 set -euo pipefail
 
-OP_VERSION="${OPENPANEL_VERSION:-v0.2.1}"
+OP_VERSION="${OPENPANEL_VERSION:-v0.2.2}"
 INSTALL_DIR="${OPENPANEL_INSTALL_DIR:-/opt/openpanel}"
 REPO="${OPENPANEL_REPO:-MetaQian/openpanel}"
 
@@ -97,6 +97,8 @@ if [ -n "${OPENPANEL_LOCAL_TARBALL:-}" ]; then
 else
   # v0.1.0 官方包校验和（镜像回退时校验完整性）
   case "${OP_ARCH}:${OP_VERSION}" in
+    x86_64:v0.2.2) EXPECTED_SHA=848a718ec690959b1a2aa210ad38d205cac7a1b4794dec5da6fc8320de888b6d ;;
+    aarch64:v0.2.2) EXPECTED_SHA=3f0e1095a98dd75bc33101ae50878b4d51e4715eec2eeabdcb5cc60398ceed15 ;;
     x86_64:v0.2.1) EXPECTED_SHA=6b4082f59255bb6551a48e143b70cb55b4c2390b1892cb3ef4f0b1a5cb82fb28 ;;
     aarch64:v0.2.1) EXPECTED_SHA=d5ada7181a89d7d41217d2c34e8e0df8033f22eeeeca14a90eb463dcfea569c6 ;;
     x86_64:v0.2.1-beta.1) EXPECTED_SHA=8adbe283c47062df89d40e87c73ba575083ffdeae1d60125b1837e9f4cab4b3e ;;
