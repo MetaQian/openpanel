@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Divider, Input, InputNumber, Popconfirm, Space, Switch, Typography, message } from 'antd';
+import {
+  Button,
+  Input,
+  InputNumber,
+  Popconfirm,
+  Space,
+  Switch,
+  Tabs,
+  Typography,
+  message,
+} from 'antd';
 import { quickApi } from '../../api/toolbox';
 import type { DnsInfo, SwapInfo, TimeInfo } from '../../api/types';
 import { formatBytes } from '../../utils/format';
@@ -51,15 +61,8 @@ export default function SystemPage() {
     }
   };
 
-  return (
-    <div>
-      <div className="page-header">
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          系统设置
-        </Typography.Title>
-      </div>
-      <div style={{ maxWidth: 760 }}>
-        <div>
+  const dnsSection = (
+    <div style={{ maxWidth: 560 }}>
           <Typography.Text strong>DNS 服务器</Typography.Text>
           {dns?.resolved && (
             <Typography.Text
@@ -93,15 +96,15 @@ export default function SystemPage() {
                   'DNS 已更新',
                 )
               }
-            >
+          >
               保存 DNS
             </Button>
           </div>
-        </div>
+    </div>
+  );
 
-        <Divider style={{ margin: '20px 0' }} />
-
-        <div>
+  const swapSection = (
+    <div style={{ maxWidth: 560 }}>
           <Space size={8} style={{ display: 'flex' }} wrap>
             <Typography.Text strong>Swap</Typography.Text>
             {swap && (
@@ -148,11 +151,11 @@ export default function SystemPage() {
               </Button>
             </Popconfirm>
           </Space>
-        </div>
+    </div>
+  );
 
-        <Divider style={{ margin: '20px 0' }} />
-
-        <div>
+  const timeSection = (
+    <div style={{ maxWidth: 560 }}>
           <Space size={8} style={{ display: 'flex' }} wrap>
             <Typography.Text strong>时间与 NTP</Typography.Text>
             {time && (
@@ -206,8 +209,24 @@ export default function SystemPage() {
               </Button>
             </Popconfirm>
           </Space>
-        </div>
+    </div>
+  );
+
+  return (
+    <div>
+      <div className="page-header">
+        <Typography.Title level={4} style={{ margin: 0 }}>
+          系统设置
+        </Typography.Title>
       </div>
+      <Tabs
+        tabPosition="left"
+        items={[
+          { key: 'dns', label: 'DNS 服务器', children: dnsSection },
+          { key: 'swap', label: 'Swap', children: swapSection },
+          { key: 'time', label: '时间与 NTP', children: timeSection },
+        ]}
+      />
     </div>
   );
 }
