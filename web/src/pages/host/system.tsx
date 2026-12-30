@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
+  DatePicker,
   Input,
   InputNumber,
   Popconfirm,
@@ -13,6 +14,7 @@ import {
 } from 'antd';
 import { quickApi } from '../../api/toolbox';
 import type { DnsInfo, SwapInfo, TimeInfo } from '../../api/types';
+import dayjs from 'dayjs';
 import { formatBytes } from '../../utils/format';
 
 
@@ -35,7 +37,7 @@ export default function SystemPage() {
   const [time, setTime] = useState<TimeInfo | null>(null);
   const [ntpOn, setNtpOn] = useState(false);
   const [ntpServers, setNtpServers] = useState<string[]>([]);
-  const [setTimeText, setSetTimeText] = useState('');
+  const [setTimeValue, setSetTimeValue] = useState<dayjs.Dayjs | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -210,21 +212,37 @@ export default function SystemPage() {
       )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 12 }}>
         {rowLabel('手动时间')}
-        <Input
+        <DatePicker
+          showTime
           style={{ width: 300 }}
-          value={setTimeText}
-          onChange={(e) => setSetTimeText(e.target.value)}
-          placeholder="YYYY-MM-DD HH:MM:SS"
+          format="YYYY-MM-DD HH:mm:ss"
+          value={setTimeValue}
+          onChange={setSetTimeValue}
+          placeholder="选择或输入，如 2026-12-30 14:30:00"
         />
         <Popconfirm
           title="手动设置系统时间？建议先关闭 NTP 同步。"
-          onConfirm={() => void run(() => quickApi.timeSet(setTimeText), '系统时间已设置')}
+          onConfirm={() =>
+            setTimeValue &&
+            void run(
+              () =>
+                quickApi.timeSet(setTimeValue.format('YYYY-MM-DD HH:mm:ss')),
+              '系统时间已设置',
+            )
+          }
         >
-          <Button danger loading={busy}>
+          <Button danger loading={busy} disabled={!setTimeValue}>
             设置时间
           </Button>
         </Popconfirm>
       </div>
+      <Typography.Text
+        type="secondary"
+        style={{ display: 'block', fontSize: 12, marginTop: 12, maxWidth: 480 }}
+      >
+        提示：NTP 同步开启时系统会自动校准时间，手动设置仅建议离线环境临时校正使用；
+        设置后若 NTP 仍开启，下次同步会覆盖手动值。
+      </Typography.Text>
     </div>
   );
 
