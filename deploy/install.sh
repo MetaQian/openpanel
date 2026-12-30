@@ -177,12 +177,12 @@ else
   done
   [ "$DOWNLOADED" = 1 ] || die "下载失败（私有仓库需设置 GITHUB_TOKEN；慢网络可设 http_proxy/https_proxy 或 OPENPANEL_MIRROR 镜像；也可用 OPENPANEL_LOCAL_TARBALL 离线安装）"
 
+  cp "$PARTIAL" "${TMP}/$TARBALL"
+  rm -f "$PARTIAL"
   if ! verify_sha; then
     die "校验失败：下载包与官方 sha256 不符（${EXPECTED_SHA}），已中止"
   fi
   log "sha256 校验通过"
-  cp "$PARTIAL" "${TMP}/$TARBALL"
-  rm -f "$PARTIAL"
 fi
 
 log "安装到 ${INSTALL_DIR}"
