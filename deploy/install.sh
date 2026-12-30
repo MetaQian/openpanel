@@ -86,6 +86,10 @@ AUTH=()
 TARBALL="openpanel-${OP_VERSION}-linux-${OP_ARCH}.tar.gz"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# 弱网下载中间产物持久化：脚本重跑可断点续传（成功后清理）
+DL_DIR="/var/tmp/openpanel-download"
+mkdir -p "$DL_DIR"
+PARTIAL="$DL_DIR/$TARBALL"
 
 if [ -n "${OPENPANEL_LOCAL_TARBALL:-}" ]; then
   log "使用本地包 ${OPENPANEL_LOCAL_TARBALL}"
@@ -119,10 +123,10 @@ else
   }
 
   fetch_from() {
-    # -C - 断点续传：限速网络下重试可接着传；60s 低于 1KB/s 视为卡死中止
-    curl -fL -C - --retry 5 --retry-delay 2 --retry-all-errors \
-      --connect-timeout 20 --speed-limit 1024 --speed-time 60 \
-      --progress-bar "${AUTH[@]}" -o "${TMP}/$TARBALL" "$1"
+    # -C - 断点续传：限速网络下重试/重跑可接着传；180s 低于 1KB/s 才视为卡死
+    curl -fL -C - --retry-delay 2 --retry-all-errors --retry 8 \
+      --connect-timeout 20 --speed-limit 1024 --speed-time 180 \
+      --progress-bar "${AUTH[@]}" -o "$PARTIAL" "$1"
   }
 
   # 下载源顺序：镜像（如设置）→ GitHub release
@@ -136,7 +140,7 @@ else
       DOWNLOADED=1
       break
     fi
-    rm -f "${TMP}/$TARBALL"
+    # 保留断点文件：下次重试或重跑接着传
   done
   [ "$DOWNLOADED" = 1 ] || die "下载失败（私有仓库需设置 GITHUB_TOKEN；慢网络可设 http_proxy/https_proxy 或 OPENPANEL_MIRROR 镜像；也可用 OPENPANEL_LOCAL_TARBALL 离线安装）"
 
@@ -144,6 +148,8 @@ else
     die "校验失败：下载包与官方 sha256 不符（${EXPECTED_SHA}），已中止"
   fi
   log "sha256 校验通过"
+  cp "$PARTIAL" "${TMP}/$TARBALL"
+  rm -f "$PARTIAL"
 fi
 
 log "安装到 ${INSTALL_DIR}"
