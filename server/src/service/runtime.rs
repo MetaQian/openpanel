@@ -228,9 +228,9 @@ fn mount_list(row: &Row) -> Vec<String> {
     out
 }
 
-/// 确保镜像存在（缺失时同步拉取）
-async fn ensure_image(docker: &DockerService, image: &str) -> AppResult<()> {
-    if docker
+/// 确保镜像存在（缺失时走 docker CLI 拉取，继承仓库凭证）
+async fn ensure_image(_docker: &DockerService, image: &str) -> AppResult<()> {
+    if _docker
         .client()
         .inspect_image(image, None::<bollard::query_parameters::InspectImageOptions>)
         .await
@@ -238,20 +238,9 @@ async fn ensure_image(docker: &DockerService, image: &str) -> AppResult<()> {
     {
         return Ok(());
     }
-    let options = CreateImageOptions {
-        from_image: Some(image.to_string()),
-        ..Default::default()
-    };
-    let mut stream = docker.client().create_image(Some(options), None, None);
-    while let Some(item) = stream.next().await {
-        let info = item.map_err(|e| AppError::Internal(anyhow::anyhow!("拉取镜像失败: {e}")))?;
-        if let Some(detail) = &info.error_detail {
-            return Err(AppError::Internal(anyhow::anyhow!(
-                "拉取镜像失败: {:?}",
-                detail.message
-            )));
-        }
-    }
+    crate::service::system::run("docker", &["pull", image])
+        .await
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("拉取镜像失败: {}", e.detail())))?;
     Ok(())
 }
 

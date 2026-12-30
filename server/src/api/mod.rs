@@ -17,6 +17,7 @@ pub mod guide;
 pub mod logs;
 pub mod nginx;
 pub mod process;
+pub mod registry;
 pub mod runtime;
 pub mod snapshot;
 pub mod update;
@@ -85,6 +86,8 @@ pub fn router(state: AppState) -> Router {
         .route("/system/network", get(system::network))
         .route("/system/disks", get(system::disks))
         .route("/system/restart", post(system::restart))
+        .route("/registries", get(registry::list).post(registry::upsert))
+        .route("/registries/{id}", axum::routing::delete(registry::remove))
         .route("/system/update/state", get(update::state))
         .route("/system/update/check", post(update::check))
         .route("/system/update/run", post(update::run))

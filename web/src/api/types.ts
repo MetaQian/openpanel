@@ -650,3 +650,12 @@ export interface UpdateState {
   checkedAt: string;
   changelog: UpdateChangelog;
 }
+
+/** 镜像仓库凭证 */
+export interface RegistryCredential {
+  id: number;
+  registry: string;
+  username: string;
+  password: string;
+  createdAt: string;
+}

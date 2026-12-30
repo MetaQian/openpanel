@@ -343,50 +343,60 @@ impl DockerService {
         Ok(items)
     }
 
-    /// 拉取镜像：后台任务执行，返回任务 id 供轮询进度
+    /// 拉取镜像：走 docker CLI（继承 ~/.docker/config.json 的仓库凭证），后台任务执行
     pub fn pull_image(&self, reference: &str) -> AppResult<String> {
         let reference = reference.trim();
         if reference.is_empty() || reference.contains(' ') {
             return Err(AppError::BadRequest("镜像引用不合法".into()));
         }
         let task_id = self.tasks.create("pull");
-        let docker = self.docker.clone();
         let store = self.tasks.clone();
         let id = task_id.clone();
         let reference = reference.to_string();
         tokio::spawn(async move {
             store.push(&id, format!("$ pull {reference}"));
-            let options = CreateImageOptions {
-                from_image: Some(reference.clone()),
-                ..Default::default()
-            };
-            let stream = docker.create_image(Some(options), None, None);
-            tokio::pin!(stream);
-            let mut ok = true;
-            while let Some(item) = stream.next().await {
-                match item {
-                    Ok(info) => {
-                        let line = format!(
-                            "{} {}",
-                            info.id.as_deref().unwrap_or(""),
-                            info.status.as_deref().unwrap_or("")
-                        );
-                        store.push(&id, line.trim().to_string());
-                        if let Some(detail) = &info.error_detail {
-                            ok = false;
-                            store.push(&id, format!("错误: {:?}", detail.message));
-                        }
-                    }
-                    Err(e) => {
-                        ok = false;
-                        store.push(&id, format!("拉取失败: {e}"));
-                        break;
-                    }
+            let mut child = match tokio::process::Command::new("docker")
+                .arg("pull")
+                .arg(&reference)
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+            {
+                Ok(c) => c,
+                Err(e) => {
+                    store.push(&id, format!("启动 docker 失败: {e}"));
+                    store.set_status(&id, "failed");
+                    return;
                 }
+            };
+            let mut handles = Vec::new();
+            if let Some(out) = child.stdout.take() {
+                let (st, id2) = (store.clone(), id.clone());
+                handles.push(tokio::spawn(async move { Self::pump_output(st, id2, out).await; }));
             }
+            if let Some(err) = child.stderr.take() {
+                let (st, id2) = (store.clone(), id.clone());
+                handles.push(tokio::spawn(async move { Self::pump_output(st, id2, err).await; }));
+            }
+            for h in handles {
+                let _ = h.await;
+            }
+            let ok = child.wait().await.map(|s| s.success()).unwrap_or(false);
             store.set_status(&id, if ok { "success" } else { "failed" });
         });
         Ok(task_id)
+    }
+
+    /// 读取子进程输出流并逐行推送任务进度
+    async fn pump_output(store: Arc<TaskStore>, id: String, stream: impl tokio::io::AsyncRead + Unpin) {
+        use tokio::io::{AsyncBufReadExt, BufReader};
+        let mut lines = BufReader::new(stream).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let t = line.trim();
+            if !t.is_empty() {
+                store.push(&id, t.to_string());
+            }
+        }
     }
 
     pub async fn remove_image(&self, id: &str, force: bool) -> AppResult<()> {
