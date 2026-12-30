@@ -20,8 +20,8 @@ export default function BasicLayout() {
   useEffect(() => {
     fetch('/api/v1/health')
       .then((r) => r.json())
-      .then((d) => setPanelVersion(d.version ? `v${d.version}` : 'v'))
-      .catch(() => setPanelVersion('v'));
+      .then((d) => setPanelVersion(d.version || ''))
+      .catch(() => setPanelVersion(''));
   }, []);
 
   const [collapsed, setCollapsed] = useState(false);
@@ -89,7 +89,7 @@ export default function BasicLayout() {
             onClick={() => setCollapsed((v) => !v)}
           />
           <Space size="middle">
-            <Tag color="processing">v{panelVersion}</Tag>
+            {panelVersion && <Tag color="processing">v{panelVersion}</Tag>}
             <Dropdown menu={{ items: userMenu, onClick: handleUserMenu }}>
               <Space style={{ cursor: 'pointer' }}>
                 <Avatar size="small" style={{ backgroundColor: '#1677ff' }} icon={<UserOutlined />} />
