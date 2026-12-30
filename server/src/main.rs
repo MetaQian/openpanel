@@ -27,6 +27,9 @@ async fn main() -> anyhow::Result<()> {
     service::snapshot::apply_pending_restore(&config.data_dir);
     let state = AppState::init(config).await?;
 
+    // 更新检查：启动即查一次，之后每 6 小时
+    service::update::spawn_periodic_check(state.db.clone());
+
     // 监控历史采样任务
     service::stats::spawn(
         state.db.clone(),

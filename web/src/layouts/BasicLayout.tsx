@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Avatar, Button, Dropdown, Layout, Menu, Space, Tag } from 'antd';
+import { Avatar, Badge, Button, Dropdown, Layout, Menu, Space, Tag } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   CloudServerOutlined,
@@ -16,12 +16,27 @@ const { Sider, Header, Content } = Layout;
 
 export default function BasicLayout() {
   const [panelVersion, setPanelVersion] = useState('');
+  const [hasUpdate, setHasUpdate] = useState(false);
 
   useEffect(() => {
-    fetch('/api/v1/health')
-      .then((r) => r.json())
-      .then((d) => setPanelVersion(d.version || ''))
-      .catch(() => setPanelVersion(''));
+    const fetchVersion = () =>
+      fetch('/api/v1/health')
+        .then((r) => r.json())
+        .then((d) => setPanelVersion(d.version || ''))
+        .catch(() => setPanelVersion(''));
+    const fetchUpdate = () =>
+      fetch('/api/v1/system/update/state', {
+        headers: useAuthStore.getState().token
+          ? { Authorization: `Bearer ${useAuthStore.getState().token}` }
+          : {},
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => setHasUpdate(!!d?.available))
+        .catch(() => undefined);
+    fetchVersion();
+    fetchUpdate();
+    const t = setInterval(fetchUpdate, 600000);
+    return () => clearInterval(t);
   }, []);
 
   const [collapsed, setCollapsed] = useState(false);
@@ -89,7 +104,11 @@ export default function BasicLayout() {
             onClick={() => setCollapsed((v) => !v)}
           />
           <Space size="middle">
-            {panelVersion && <Tag color="processing">v{panelVersion}</Tag>}
+            {panelVersion && (
+              <Badge dot={hasUpdate} offset={[2, -2]}>
+                <Tag color="processing">v{panelVersion}</Tag>
+              </Badge>
+            )}
             <Dropdown menu={{ items: userMenu, onClick: handleUserMenu }}>
               <Space style={{ cursor: 'pointer' }}>
                 <Avatar size="small" style={{ backgroundColor: '#1677ff' }} icon={<UserOutlined />} />

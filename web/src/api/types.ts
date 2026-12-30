@@ -641,11 +641,12 @@ export interface UpdateChangelog {
   other: string[];
 }
 
-export interface UpdateCheck {
+export interface UpdateState {
   current: string;
   latest: string;
   available: boolean;
   url: string;
   publishedAt: string;
+  checkedAt: string;
   changelog: UpdateChangelog;
 }

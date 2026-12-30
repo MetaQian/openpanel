@@ -5,7 +5,7 @@ use axum::Json;
 
 use crate::error::AppResult;
 use crate::middleware::auth::AuthUser;
-use crate::service::update::{self, UpdateCheck};
+use crate::service::update::{self, UpdateState};
 use crate::state::AppState;
 
 #[derive(serde::Deserialize)]
@@ -15,9 +15,14 @@ pub struct RunRequest {
     pub version: Option<String>,
 }
 
-/// GET /api/v1/system/update/check
-pub async fn check(_user: AuthUser) -> AppResult<Json<UpdateCheck>> {
-    Ok(Json(update::check().await?))
+/// GET /api/v1/system/update/state —— 读取本地持久化的更新状态（不联网）
+pub async fn state(State(state): State<AppState>, _user: AuthUser) -> AppResult<Json<UpdateState>> {
+    Ok(Json(update::load_state(&state.db).await?))
+}
+
+/// POST /api/v1/system/update/check —— 联网重检一次并落库
+pub async fn check(State(state): State<AppState>, _user: AuthUser) -> AppResult<Json<UpdateState>> {
+    Ok(Json(update::refresh_state(&state.db).await?))
 }
 
 /// POST /api/v1/system/update/run
@@ -27,6 +32,7 @@ pub async fn run(
     Json(req): Json<RunRequest>,
 ) -> AppResult<Json<String>> {
     let task_id = update::spawn_run(
+        state.db.clone(),
         state.config.data_dir.clone(),
         state.config.static_dir.clone(),
         state.tasks.clone(),

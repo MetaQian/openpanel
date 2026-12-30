@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use serde_json::Value;
+use sqlx::SqlitePool;
 
 use crate::error::{AppError, AppResult};
 use crate::service::tasks::TaskStore;
@@ -17,7 +19,7 @@ pub fn current_version() -> &'static str {
 }
 
 /// 分类 changelog
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Changelog {
     pub added: Vec<String>,
@@ -151,9 +153,16 @@ async fn doh_resolve(host: &str) -> Option<std::net::SocketAddr> {
 }
 
 async fn gh_client_with_fallback(hosts: &[&str]) -> AppResult<reqwest::Client> {
-    let mut builder = reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
-        .user_agent("openpanel-updater");
+    build_gh_client(hosts, Some(60)).await
+}
+
+async fn build_gh_client(hosts: &[&str], timeout: Option<u64>) -> AppResult<reqwest::Client> {
+    let mut builder = reqwest::Client::builder().user_agent("openpanel-updater");
+    if let Some(t) = timeout {
+        builder = builder.timeout(Duration::from_secs(t));
+    } else {
+        builder = builder.connect_timeout(Duration::from_secs(20));
+    }
     let direct_ok = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .user_agent("openpanel-updater")
@@ -208,8 +217,123 @@ pub async fn check() -> AppResult<UpdateCheck> {
     })
 }
 
+/// 本地持久化的更新状态（UI 直接读取，查看 changelog 不联网）
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateState {
+    pub current: String,
+    pub latest: String,
+    pub available: bool,
+    pub url: String,
+    pub published_at: String,
+    pub checked_at: String,
+    pub changelog: Changelog,
+}
+
+/// 联网检查一次并落库（后台周期任务与手动重检共用）
+pub async fn refresh_state(pool: &SqlitePool) -> AppResult<UpdateState> {
+    let info = check().await?;
+    let changelog_json = serde_json::to_string(&info.changelog)
+        .unwrap_or_else(|_| "{}".to_string());
+    sqlx::query(
+        "INSERT INTO update_state (id, latest_version, available, changelog, url, published_at, checked_at)
+         VALUES (1, ?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(id) DO UPDATE SET
+           latest_version = excluded.latest_version,
+           available = excluded.available,
+           changelog = excluded.changelog,
+           url = excluded.url,
+           published_at = excluded.published_at,
+           checked_at = excluded.checked_at",
+    )
+    .bind(&info.latest)
+    .bind(info.available as i64)
+    .bind(&changelog_json)
+    .bind(&info.url)
+    .bind(&info.published_at)
+    .execute(pool)
+    .await?;
+    Ok(UpdateState {
+        current: info.current,
+        latest: info.latest,
+        available: info.available,
+        url: info.url,
+        published_at: info.published_at,
+        checked_at: chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        changelog: info.changelog,
+    })
+}
+
+/// 读取本地持久化状态（无记录时返回"已是最新"且未检查过）
+pub async fn load_state(pool: &SqlitePool) -> AppResult<UpdateState> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        latest_version: String,
+        available: i64,
+        changelog: String,
+        url: String,
+        published_at: String,
+        checked_at: String,
+    }
+    let row = sqlx::query_as::<_, Row>(
+        "SELECT latest_version, available, changelog, url, published_at, checked_at FROM update_state WHERE id = 1",
+    )
+    .fetch_optional(pool)
+    .await?;
+    Ok(match row {
+        Some(r) => UpdateState {
+            current: current_version().to_string(),
+            latest: r.latest_version,
+            available: r.available != 0,
+            url: r.url,
+            published_at: r.published_at,
+            checked_at: r.checked_at,
+            changelog: serde_json::from_str(&r.changelog).unwrap_or(Changelog {
+                added: vec![],
+                changed: vec![],
+                fixed: vec![],
+                other: vec![],
+            }),
+        },
+        None => UpdateState {
+            current: current_version().to_string(),
+            latest: String::new(),
+            available: false,
+            url: String::new(),
+            published_at: String::new(),
+            checked_at: String::new(),
+            changelog: Changelog {
+                added: vec![],
+                changed: vec![],
+                fixed: vec![],
+                other: vec![],
+            },
+        },
+    })
+}
+
+/// 后台周期检查：启动即查一次，之后每 6 小时一次
+pub fn spawn_periodic_check(pool: SqlitePool) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(6 * 3600));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticker.tick().await;
+            match refresh_state(&pool).await {
+                Ok(s) => {
+                    if s.available {
+                        tracing::info!("检测到新版本 {}（当前 v{}），changelog 已本地持久化", s.latest, s.current);
+                    }
+                }
+                Err(e) => tracing::debug!("周期检查更新失败: {}", e.detail()),
+            }
+        }
+    });
+}
+
 /// 执行更新（异步任务）：下载 → 解包 → 替换 → 重启
 pub fn spawn_run(
+    pool: SqlitePool,
     data_dir: PathBuf,
     static_dir: Option<PathBuf>,
     tasks: Arc<TaskStore>,
@@ -218,7 +342,7 @@ pub fn spawn_run(
     let task_id = tasks.create("update");
     let tid = task_id.clone();
     tokio::spawn(async move {
-        let result = do_run(&data_dir, static_dir.as_deref(), &tasks, &tid, version).await;
+        let result = do_run(&pool, &data_dir, static_dir.as_deref(), &tasks, &tid, version).await;
         match result {
             Ok(()) => {
                 tasks.set_status(&tid, "success");
@@ -233,6 +357,7 @@ pub fn spawn_run(
 }
 
 async fn do_run(
+    pool: &SqlitePool,
     data_dir: &Path,
     static_dir: Option<&Path>,
     tasks: &Arc<TaskStore>,
@@ -242,43 +367,147 @@ async fn do_run(
     let target = match version {
         Some(v) => v.trim().to_string(),
         None => {
-            let c = check().await?;
-            if !c.available {
-                return Err(AppError::BadRequest(format!(
-                    "当前已是最新版本 v{}",
-                    c.current
-                )));
+            let st = load_state(pool).await?;
+            if !st.available {
+                // 本地无可用更新记录：联网重检一次
+                let st = refresh_state(pool).await?;
+                if !st.available {
+                    return Err(AppError::BadRequest(format!(
+                        "当前已是最新版本 v{}",
+                        st.current
+                    )));
+                }
+                st.latest
+            } else {
+                st.latest
             }
-            c.latest
         }
     };
     tasks.push(task_id, format!("目标版本 {target}，开始下载..."));
-    let client =
-        gh_client_with_fallback(&["github.com", "objects.githubusercontent.com", "api.github.com"]).await?;
-    let fname = format!("openpanel-{target}-linux-{}.tar.gz", arch());
-    let url = format!("https://github.com/MetaQian/openpanel/releases/download/{target}/{fname}");
-    let resp = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("下载失败: {e}")))?;
-    if !resp.status().is_success() {
-        return Err(AppError::Internal(anyhow::anyhow!(
-            "下载失败: {} ({})",
-            resp.status(),
-            url
-        )));
-    }
+    let dl_client = build_gh_client(&["github.com", "objects.githubusercontent.com", "api.github.com"], None).await?;
     let staging = data_dir.join("update-staging");
     let _ = tokio::fs::remove_dir_all(&staging).await;
     tokio::fs::create_dir_all(&staging).await?;
+    let fname = format!("openpanel-{target}-linux-{}.tar.gz", arch());
     let tar_path = staging.join(&fname);
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("下载中断: {e}")))?;
-    tasks.push(task_id, format!("下载完成（{} MB）", bytes.len() / 1024 / 1024));
-    tokio::fs::write(&tar_path, &bytes).await?;
+    let _ = tokio::fs::remove_file(&tar_path).await;
+    let url = format!("https://github.com/MetaQian/openpanel/releases/download/{target}/{fname}");
+    let mut offset = 0u64;
+    let mut total: Option<u64> = None;
+    let mut ok = false;
+    let mut last_push = 0u64;
+    // 直连客户端 + DoH 回退客户端（连接失败时切换）
+    let mut dl_fallback: Option<reqwest::Client> = None;
+    for attempt in 1..=8 {
+        let cli: &reqwest::Client = match dl_fallback.as_ref() {
+            Some(c) => c,
+            None => &dl_client,
+        };
+        let mut req = cli.get(&url);
+        if offset > 0 {
+            req = req.header(reqwest::header::RANGE, format!("bytes={offset}-"));
+        }
+        let resp = match req.send().await {
+            Ok(r) => r,
+            Err(e) => {
+                if dl_fallback.is_none() {
+                    // 直连不通：切到 DoH 解析客户端重试（从断点续传）
+                    match build_gh_client(
+                        &["github.com", "objects.githubusercontent.com", "api.github.com"],
+                        None,
+                    )
+                    .await
+                    {
+                        Ok(c) => {
+                            dl_fallback = Some(c);
+                            tasks.push(
+                                task_id,
+                                format!("直连失败（{e}），切换 DoH 解析从 {offset} 字节续传"),
+                            );
+                            continue;
+                        }
+                        Err(_) => {}
+                    }
+                }
+                tasks.push(task_id, format!("第 {attempt} 次连接失败: {e}"));
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                continue;
+            }
+        };
+        let status = resp.status().as_u16();
+        if status == 416 {
+            ok = true;
+            break;
+        }
+        if status != 200 && status != 206 {
+            return Err(AppError::Internal(anyhow::anyhow!(
+                "下载失败: HTTP {status}"
+            )));
+        }
+        if status == 200 {
+            offset = 0;
+        }
+        if let Some(cl) = resp.content_length() {
+            total = Some(cl);
+        }
+        let mut file = tokio::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&tar_path)
+            .await?;
+        let mut stream = resp.bytes_stream();
+        let mut broken = false;
+        while let Some(chunk) = stream.next().await {
+            match chunk {
+                Ok(c) => {
+                    use tokio::io::AsyncWriteExt;
+                    if let Err(e) = file.write_all(&c).await {
+                        tasks.push(task_id, format!("写入失败: {e}"));
+                        broken = true;
+                        break;
+                    }
+                    offset += c.len() as u64;
+                    if offset - last_push > 1024 * 1024 {
+                        last_push = offset;
+                        tasks.push(
+                            task_id,
+                            format!(
+                                "已下载 {} MB{}",
+                                offset / 1024 / 1024,
+                                total.map(|t| format!(" / {} MB", t / 1024 / 1024)).unwrap_or_default()
+                            ),
+                        );
+                    }
+                }
+                Err(e) => {
+                    broken = true;
+                    tasks.push(task_id, format!("下载中断（{e}），从 {offset} 字节续传"));
+                    break;
+                }
+            }
+        }
+        drop(file);
+        if broken {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            continue;
+        }
+        if let Some(t) = total {
+            if offset >= t {
+                ok = true;
+                break;
+            }
+        } else {
+            ok = true;
+            break;
+        }
+    }
+    if !ok {
+        let _ = tokio::fs::remove_file(&tar_path).await;
+        return Err(AppError::Internal(anyhow::anyhow!(
+            "下载失败（已重试 6 次）"
+        )));
+    }
+    tasks.push(task_id, format!("下载完成（{} MB）", offset / 1024 / 1024));
 
     // 解包
     tasks.push(task_id, "解包...".to_string());

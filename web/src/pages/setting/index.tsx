@@ -13,7 +13,7 @@ import {
 import { SaveOutlined } from '@ant-design/icons';
 import { systemApi } from '../../api/system';
 import { updateApi } from '../../api/update';
-import type { UpdateCheck } from '../../api/types';
+import type { UpdateState } from '../../api/types';
 import { appstoreApi } from '../../api/appstore';
 import { authApi } from '../../api/auth';
 import type { SystemInfo } from '../../api/types';
@@ -30,7 +30,7 @@ export default function SettingPage() {
   const [pwdNew, setPwdNew] = useState('');
   const [pwdConfirm, setPwdConfirm] = useState('');
   const [savingPwd, setSavingPwd] = useState(false);
-  const [updateInfo, setUpdateInfo] = useState<UpdateCheck | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateState | null>(null);
   const [checking, setChecking] = useState(false);
   const [updating, setUpdating] = useState(false);
 
@@ -102,6 +102,11 @@ export default function SettingPage() {
       setTimezone(data.timezone);
       const reg = await appstoreApi.getRegistry();
       setRegistryUrl(reg.url);
+      try {
+        setUpdateInfo(await updateApi.state());
+      } catch {
+        // 更新状态读取失败不影响其他设置
+      }
     } catch {
       // 已提示
     }
@@ -177,6 +182,11 @@ export default function SettingPage() {
             <Button size="small" loading={checking} onClick={() => void doCheck()}>
               检查更新
             </Button>
+            {updateInfo?.checkedAt && (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                上次检查：{updateInfo.checkedAt}
+              </Typography.Text>
+            )}
             {updateInfo?.available && (
               <Popconfirm
                 title="立即更新？面板将在文件替换后自动重启。"
