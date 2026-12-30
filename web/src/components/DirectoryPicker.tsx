@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Input, List, Modal, Space, Typography, message } from 'antd';
-import { ArrowUpOutlined, FolderOutlined, FolderOpenOutlined } from '@ant-design/icons';
+import {
+  ArrowUpOutlined,
+  FolderAddOutlined,
+  FolderOutlined,
+  FolderOpenOutlined,
+} from '@ant-design/icons';
 import { filesApi } from '../api/files';
 import type { FileEntry } from '../api/types';
 
@@ -25,6 +30,8 @@ export default function DirectoryPicker({
   const [items, setItems] = useState<FileEntry[]>([]);
   const [parent, setParent] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [newDir, setNewDir] = useState('');
+  const [creating, setCreating] = useState(false);
 
   const load = useCallback(async (p: string) => {
     setLoading(true);
@@ -47,6 +54,32 @@ export default function DirectoryPicker({
 
   const goUp = () => {
     if (parent) void load(parent);
+  };
+
+  const joinPath = (dir: string, name: string) =>
+    dir === '/' ? `/${name}` : `${dir}/${name}`;
+
+  const createDir = async () => {
+    const name = newDir.trim();
+    if (!name) {
+      message.warning('请输入目录名');
+      return;
+    }
+    if (name.includes('/')) {
+      message.warning('目录名不能包含 /，多级目录请逐级创建');
+      return;
+    }
+    setCreating(true);
+    try {
+      await filesApi.mkdir(joinPath(path, name));
+      message.success(`已创建 ${name}`);
+      setNewDir('');
+      await load(path);
+    } catch {
+      // 已提示
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (
@@ -78,6 +111,21 @@ export default function DirectoryPicker({
           placeholder="/opt/openpanel-data/apps"
         />
         <Button onClick={() => void load(draft.trim() || '/')}>跳转</Button>
+      </Space.Compact>
+      <Space.Compact style={{ width: '100%', marginBottom: 12 }}>
+        <Input
+          value={newDir}
+          onChange={(e) => setNewDir(e.target.value)}
+          onPressEnter={() => void createDir()}
+          placeholder="新目录名，在当前目录下创建"
+        />
+        <Button
+          icon={<FolderAddOutlined />}
+          loading={creating}
+          onClick={() => void createDir()}
+        >
+          新建目录
+        </Button>
       </Space.Compact>
       <List
         loading={loading}
