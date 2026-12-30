@@ -4,6 +4,7 @@ import {
   Input,
   InputNumber,
   Popconfirm,
+  Select,
   Space,
   Switch,
   Tabs,
@@ -14,6 +15,17 @@ import { quickApi } from '../../api/toolbox';
 import type { DnsInfo, SwapInfo, TimeInfo } from '../../api/types';
 import { formatBytes } from '../../utils/format';
 
+
+const NTP_PRESETS = [
+  { value: 'ntp.aliyun.com', label: 'ntp.aliyun.com（阿里云）' },
+  { value: 'ntp.tencent.com', label: 'ntp.tencent.com（腾讯云）' },
+  { value: 'ntp.ntsc.ac.cn', label: 'ntp.ntsc.ac.cn（国家授时中心）' },
+  { value: 's2m.time.edu.cn', label: 's2m.time.edu.cn（清华）' },
+  { value: 'time.cloudflare.com', label: 'time.cloudflare.com（Cloudflare）' },
+  { value: 'pool.ntp.org', label: 'pool.ntp.org（NTP 项目）' },
+  { value: 'time.google.com', label: 'time.google.com（Google）' },
+];
+
 /** 主机系统设置：DNS / Swap / 时间与 NTP */
 export default function SystemPage() {
   const [dns, setDns] = useState<DnsInfo | null>(null);
@@ -22,7 +34,7 @@ export default function SystemPage() {
   const [swapGb, setSwapGb] = useState(4);
   const [time, setTime] = useState<TimeInfo | null>(null);
   const [ntpOn, setNtpOn] = useState(false);
-  const [ntpText, setNtpText] = useState('');
+  const [ntpServers, setNtpServers] = useState<string[]>([]);
   const [setTimeText, setSetTimeText] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -38,7 +50,7 @@ export default function SystemPage() {
       setSwap(s);
       setTime(t);
       setNtpOn(t.ntp);
-      setNtpText(t.servers.join(' '));
+      setNtpServers(t.servers);
     } catch {
       // 已提示
     }
@@ -173,24 +185,21 @@ export default function SystemPage() {
       {ntpOn && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 12 }}>
           {rowLabel('NTP 服务器')}
-        <Input
-          style={{ width: 300 }}
-          value={ntpText}
-          onChange={(e) => setNtpText(e.target.value)}
-          placeholder="空格分隔，如 ntp.aliyun.com"
+        <Select
+          mode="tags"
+          style={{ width: 380 }}
+          value={ntpServers}
+          onChange={setNtpServers}
+          options={NTP_PRESETS}
+          placeholder="选择或输入 NTP 服务器"
+          tokenSeparators={[',', ' ']}
         />
         <Button
           loading={busy}
           onClick={() =>
             void run(
               () =>
-                quickApi.timeSetNtp(
-                  ntpOn,
-                  ntpText
-                    .split(/[\s,]+/)
-                    .map((x) => x.trim())
-                    .filter(Boolean),
-                ),
+                quickApi.timeSetNtp(ntpOn, ntpServers),
               '时间设置已保存',
             )
           }
