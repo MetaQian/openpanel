@@ -30,6 +30,7 @@ export const menuItems: MenuItem[] = [
       { key: '/host/network', label: '网络' },
       { key: '/host/disk', label: '磁盘' },
       { key: '/host/ssh', label: 'SSH 管理' },
+      { key: '/host/system', label: '系统设置' },
     ],
   },
   {
