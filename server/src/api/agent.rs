@@ -1,0 +1,72 @@
+//! 智能体与模型账号接口
+
+use axum::extract::{Path, State};
+use axum::Json;
+
+use crate::dto::{
+    Agent, AgentCreateRequest, AgentActionRequest, ModelAccount, ModelAccountUpsertRequest,
+};
+use crate::error::AppResult;
+use crate::middleware::auth::AuthUser;
+use crate::service::{agent, model_account};
+use crate::state::AppState;
+
+// ---- 模型账号 ----
+
+pub async fn model_accounts_list(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> AppResult<Json<Vec<ModelAccount>>> {
+    Ok(Json(model_account::list(&state.db).await?))
+}
+
+pub async fn model_accounts_upsert(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Json(req): Json<ModelAccountUpsertRequest>,
+) -> AppResult<Json<()>> {
+    model_account::upsert(&state.db, &req).await?;
+    Ok(Json(()))
+}
+
+pub async fn model_accounts_remove(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(id): Path<i64>,
+) -> AppResult<Json<()>> {
+    model_account::remove(&state.db, id).await?;
+    Ok(Json(()))
+}
+
+// ---- 智能体 ----
+
+pub async fn agents_list(
+    State(state): State<AppState>,
+    _user: AuthUser,
+) -> AppResult<Json<Vec<Agent>>> {
+    Ok(Json(agent::list(&state.db).await?))
+}
+
+pub async fn agents_create(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Json(req): Json<AgentCreateRequest>,
+) -> AppResult<Json<String>> {
+    let task_id = agent::spawn_create(
+        state.db.clone(),
+        state.config.data_dir.clone(),
+        state.tasks.clone(),
+        req,
+    )?;
+    Ok(Json(task_id))
+}
+
+pub async fn agents_action(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<AgentActionRequest>,
+) -> AppResult<Json<()>> {
+    agent::action(&state.db, &state.config.data_dir, id, &req.action).await?;
+    Ok(Json(()))
+}

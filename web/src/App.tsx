@@ -31,6 +31,7 @@ import RuntimePage from './pages/website/runtime';
 import ResolvedPage from './pages/placeholder';
 import SystemPage from './pages/host/system';
 import SnapshotPage from './pages/snapshot';
+import AgentPage from './pages/agent';
 import RegistriesPage from './pages/container/registries';
 import UpdatePage from './pages/update';
 import { useAuthStore } from './stores/auth';
@@ -83,6 +84,7 @@ export default function App() {
         <Route path="host/ssh" element={<SshPage />} />
         <Route path="host/system" element={<SystemPage />} />
         <Route path="snapshot" element={<SnapshotPage />} />
+        <Route path="agent" element={<AgentPage />} />
         <Route path="container/registries" element={<RegistriesPage />} />
         <Route path="update" element={<UpdatePage />} />
         <Route path="log" element={<LogPage />} />

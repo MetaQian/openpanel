@@ -1,0 +1,448 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Button,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Table,
+  Tabs,
+  Tag,
+  Typography,
+  message,
+} from 'antd';
+import type { TableProps } from 'antd';
+import { PlusOutlined } from '@ant-design/icons';
+import { agentApi } from '../../api/agent';
+import type { Agent, ModelAccount } from '../../api/types';
+import TaskModal from '../../components/TaskModal';
+
+function StatusTag({ status }: { status: string }) {
+  const map: Record<string, { color: string; text: string }> = {
+    running: { color: 'green', text: '运行中' },
+    stopped: { color: 'orange', text: '已停止' },
+    missing: { color: 'default', text: '未创建' },
+  };
+  const m = map[status] ?? { color: 'default', text: status };
+  return <Tag color={m.color}>{m.text}</Tag>;
+}
+
+function AgentsTab() {
+  const [items, setItems] = useState<Agent[]>([]);
+  const [accounts, setAccounts] = useState<ModelAccount[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const [form] = Form.useForm();
+  const [creating, setCreating] = useState(false);
+  const selectedAccount = Form.useWatch('modelAccountId', form);
+  const accountModels = accounts.find((a) => a.id === selectedAccount)?.models ?? [];
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [list, accs] = await Promise.all([agentApi.list(), agentApi.modelAccounts()]);
+      setItems(list);
+      setAccounts(accs);
+    } catch {
+      // 已提示
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const submitCreate = async () => {
+    const v = await form.validateFields();
+    setCreating(true);
+    try {
+      const id = await agentApi.create({
+        name: v.name.trim(),
+        template: 'openclaw',
+        version: (v.version || 'latest').trim(),
+        webuiPort: v.webuiPort,
+        allowAddresses: String(v.allowAddresses || '')
+          .split('\n')
+          .map((s: string) => s.trim())
+          .filter(Boolean),
+        modelAccountId: v.modelAccountId,
+        model: v.model,
+        backupModel: v.backupModel,
+      });
+      setCreateOpen(false);
+      form.resetFields();
+      setTaskId(id);
+    } catch {
+      // 已提示
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const act = async (a: Agent, action: string) => {
+    try {
+      await agentApi.action(a.id, action);
+      message.success('操作已执行');
+      setTimeout(() => void load(), 1500);
+    } catch {
+      // 已提示
+    }
+  };
+
+  const columns: TableProps<Agent>['columns'] = [
+    {
+      title: '名称',
+      dataIndex: 'name',
+      render: (v: string) => <span style={{ fontFamily: 'monospace' }}>{v}</span>,
+    },
+    { title: '模板', dataIndex: 'template', render: (v: string) => <Tag>{v}</Tag> },
+    { title: '版本', dataIndex: 'version' },
+    { title: '状态', dataIndex: 'status', render: (v: string) => <StatusTag status={v} /> },
+    {
+      title: 'WebUI',
+      dataIndex: 'webuiPort',
+      render: (p: number) => (
+        <Typography.Link href={`http://${window.location.hostname}:${p}`} target="_blank">
+          :{p}
+        </Typography.Link>
+      ),
+    },
+    {
+      title: '访问令牌',
+      dataIndex: 'gatewayToken',
+      render: (t: string) => (
+        <Typography.Text copyable={{ text: t }} style={{ fontFamily: 'monospace', fontSize: 12 }}>
+          {t.slice(0, 8)}…
+        </Typography.Text>
+      ),
+    },
+    {
+      title: '模型',
+      dataIndex: 'model',
+      render: (v: string, a) => <span>{v || (a.modelAccountId ? '账号默认' : '未配置')}</span>,
+    },
+    {
+      title: '操作',
+      key: 'op',
+      width: 260,
+      render: (_, a) => (
+        <Space size={2} wrap>
+          <Button type="link" size="small" onClick={() => void act(a, 'start')}>
+            启动
+          </Button>
+          <Button type="link" size="small" onClick={() => void act(a, 'stop')}>
+            停止
+          </Button>
+          <Button type="link" size="small" onClick={() => void act(a, 'restart')}>
+            重启
+          </Button>
+          <Button type="link" size="small" onClick={() => void act(a, 'upgrade')}>
+            升级
+          </Button>
+          <Popconfirm
+            title={`删除智能体 ${a.name}？容器与目录将一并删除。`}
+            onConfirm={() => void act(a, 'remove')}
+            okText="删除"
+            okButtonProps={{ danger: true }}
+            cancelText="取消"
+          >
+            <Button type="link" size="small" danger>
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <Space style={{ marginBottom: 16 }}>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+          创建智能体
+        </Button>
+        <Button onClick={() => void load()}>刷新</Button>
+      </Space>
+      <Table<Agent>
+        rowKey="id"
+        loading={loading}
+        columns={columns}
+        dataSource={items}
+        pagination={false}
+        locale={{ emptyText: '暂无智能体，点击「创建智能体」开始（模板：OpenClaw）' }}
+      />
+      <Modal
+        title="创建智能体"
+        open={createOpen}
+        onCancel={() => setCreateOpen(false)}
+        onOk={() => void submitCreate()}
+        confirmLoading={creating}
+        okText="创建"
+        cancelText="取消"
+        width={560}
+      >
+        <Form form={form} layout="vertical">
+          <Form.Item
+            name="name"
+            label="名称"
+            rules={[{ required: true, message: '请输入名称' }]}
+            extra="小写字母、数字与 -"
+          >
+            <Input placeholder="my-assistant" />
+          </Form.Item>
+          <Space.Compact block>
+            <Form.Item name="version" label="镜像版本" style={{ flex: 1 }}>
+              <Input placeholder="latest" />
+            </Form.Item>
+            <Form.Item
+              name="webuiPort"
+              label="WebUI 端口"
+              rules={[{ required: true, message: '请输入端口' }]}
+              style={{ flex: 1, marginLeft: 8 }}
+            >
+              <Input type="number" placeholder="18789" />
+            </Form.Item>
+          </Space.Compact>
+          <Form.Item
+            name="allowAddresses"
+            label="允许访问地址"
+            extra="每行一个 IP 或 CIDR；通过 ufw 限制 WebUI 端口来源（ufw 未激活时不生效）"
+          >
+            <Input.TextArea rows={2} placeholder={'192.168.1.0/24\n1.2.3.4'} />
+          </Form.Item>
+          <Form.Item name="modelAccountId" label="模型账号">
+            <Select
+              allowClear
+              placeholder="选择模型账号（可选）"
+              options={accounts.map((a) => ({ value: a.id, label: a.name }))}
+            />
+          </Form.Item>
+          <Space.Compact block>
+            <Form.Item name="model" label="主模型" style={{ flex: 1 }}>
+              <Select
+                allowClear
+                placeholder="留空取账号首个模型"
+                options={accountModels.map((m) => ({ value: m, label: m }))}
+              />
+            </Form.Item>
+            <Form.Item name="backupModel" label="备用模型" style={{ flex: 1, marginLeft: 8 }}>
+              <Select
+                allowClear
+                placeholder="可选"
+                options={accountModels.map((m) => ({ value: m, label: m }))}
+              />
+            </Form.Item>
+          </Space.Compact>
+        </Form>
+      </Modal>
+      <TaskModal
+        taskId={taskId}
+        title="创建智能体"
+        onClose={() => setTaskId(null)}
+        onDone={() => void load()}
+      />
+    </div>
+  );
+}
+
+function AccountsTab() {
+  const [items, setItems] = useState<ModelAccount[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<ModelAccount | null>(null);
+  const [form] = Form.useForm();
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setItems(await agentApi.modelAccounts());
+    } catch {
+      // 已提示
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const openEdit = (r: ModelAccount) => {
+    setEditTarget(r);
+    form.setFieldsValue({
+      name: r.name,
+      provider: r.provider,
+      baseUrl: r.baseUrl,
+      apiKey: '',
+      models: r.models.join('\n'),
+    });
+    setModalOpen(true);
+  };
+
+  const save = async () => {
+    const v = await form.validateFields();
+    setSaving(true);
+    try {
+      await agentApi.modelAccountUpsert({
+        name: v.name.trim(),
+        provider: v.provider,
+        baseUrl: v.baseUrl.trim(),
+        apiKey: v.apiKey || '',
+        models: String(v.models || '')
+          .split('\n')
+          .map((s: string) => s.trim())
+          .filter(Boolean),
+      });
+      message.success('已保存');
+      setModalOpen(false);
+      void load();
+    } catch {
+      // 已提示
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (r: ModelAccount) => {
+    try {
+      await agentApi.modelAccountRemove(r.id);
+      message.success('已删除');
+      void load();
+    } catch {
+      // 已提示
+    }
+  };
+
+  const columns: TableProps<ModelAccount>['columns'] = [
+    { title: '名称', dataIndex: 'name' },
+    { title: '供应商', dataIndex: 'provider', render: (v: string) => <Tag>{v}</Tag> },
+    {
+      title: 'Base URL',
+      dataIndex: 'baseUrl',
+      render: (v: string) => <span style={{ fontFamily: 'monospace', fontSize: 12 }}>{v}</span>,
+    },
+    {
+      title: 'API Key',
+      dataIndex: 'apiKeyMasked',
+      render: (v: string) => <span style={{ fontFamily: 'monospace', fontSize: 12 }}>{v}</span>,
+    },
+    { title: '模型数', dataIndex: 'models', render: (m: string[]) => m.length },
+    {
+      title: '操作',
+      key: 'op',
+      width: 120,
+      render: (_, r) => (
+        <Space size={2}>
+          <Button type="link" size="small" onClick={() => openEdit(r)}>
+            编辑
+          </Button>
+          <Popconfirm
+            title="删除该模型账号？"
+            onConfirm={() => void remove(r)}
+            okText="删除"
+            okButtonProps={{ danger: true }}
+            cancelText="取消"
+          >
+            <Button type="link" size="small" danger>
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <Space style={{ marginBottom: 16 }}>
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          onClick={() => {
+            setEditTarget(null);
+            form.resetFields();
+            setModalOpen(true);
+          }}
+        >
+          新增账号
+        </Button>
+        <Button onClick={() => void load()}>刷新</Button>
+      </Space>
+      <Table<ModelAccount>
+        rowKey="id"
+        loading={loading}
+        columns={columns}
+        dataSource={items}
+        pagination={false}
+        locale={{ emptyText: '暂无模型账号' }}
+      />
+      <Modal
+        title={editTarget ? '编辑模型账号' : '新增模型账号'}
+        open={modalOpen}
+        onCancel={() => setModalOpen(false)}
+        onOk={() => void save()}
+        confirmLoading={saving}
+        okText="保存"
+        cancelText="取消"
+      >
+        <Form form={form} layout="vertical">
+          <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]}>
+            <Input placeholder="deepseek-main" />
+          </Form.Item>
+          <Form.Item name="provider" label="供应商" initialValue="openai">
+            <Select
+              options={[
+                { value: 'openai', label: 'OpenAI 兼容' },
+                { value: 'ollama', label: 'Ollama' },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item
+            name="baseUrl"
+            label="Base URL"
+            rules={[{ required: true, message: '请输入 base_url' }]}
+          >
+            <Input placeholder="https://api.deepseek.com/v1" />
+          </Form.Item>
+          <Form.Item
+            name="apiKey"
+            label="API Key"
+            rules={editTarget ? [] : [{ required: true, message: '请输入 API key' }]}
+          >
+            <Input.Password
+              placeholder={editTarget ? '留空表示不修改' : 'sk-...'}
+              autoComplete="new-password"
+            />
+          </Form.Item>
+          <Form.Item name="models" label="模型列表" extra="每行一个模型 ID">
+            <Input.TextArea rows={4} placeholder={'deepseek-chat\ndeepseek-reasoner'} />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
+export default function AgentPage() {
+  return (
+    <div>
+      <div className="page-header">
+        <Typography.Title level={4} style={{ margin: 0 }}>
+          智能体
+        </Typography.Title>
+      </div>
+      <Tabs
+        items={[
+          { key: 'agents', label: '智能体', children: <AgentsTab /> },
+          { key: 'accounts', label: '模型账号', children: <AccountsTab /> },
+        ]}
+      />
+    </div>
+  );
+}

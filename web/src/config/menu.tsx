@@ -1,6 +1,7 @@
 import type { MenuProps } from 'antd';
 import {
   CloudSyncOutlined,
+  RobotOutlined,
   ClockCircleOutlined,
   CloudServerOutlined,
   DashboardOutlined,
@@ -74,6 +75,7 @@ export const menuItems: MenuItem[] = [
   { key: '/cronjob', icon: <ClockCircleOutlined />, label: '计划任务' },
   { key: '/toolbox', icon: <ToolOutlined />, label: '工具箱' },
   { key: '/snapshot', icon: <CloudSyncOutlined />, label: '快照备份' },
+  { key: '/agent', icon: <RobotOutlined />, label: '智能体' },
   { key: '/log', icon: <FileTextOutlined />, label: '日志' },
   { key: '/users', icon: <TeamOutlined />, label: '用户管理' },
   { key: '/setting', icon: <SettingOutlined />, label: '面板设置' },

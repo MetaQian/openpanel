@@ -18,6 +18,7 @@ pub mod logs;
 pub mod nginx;
 pub mod process;
 pub mod registry;
+pub mod agent;
 pub mod runtime;
 pub mod snapshot;
 pub mod update;
@@ -86,6 +87,10 @@ pub fn router(state: AppState) -> Router {
         .route("/system/network", get(system::network))
         .route("/system/disks", get(system::disks))
         .route("/system/restart", post(system::restart))
+        .route("/model-accounts", get(agent::model_accounts_list).post(agent::model_accounts_upsert))
+        .route("/model-accounts/{id}", axum::routing::delete(agent::model_accounts_remove))
+        .route("/agents", get(agent::agents_list).post(agent::agents_create))
+        .route("/agents/{id}/action", post(agent::agents_action))
         .route("/registries", get(registry::list).post(registry::upsert))
         .route("/registries/{id}", axum::routing::delete(registry::remove))
         .route("/system/update/state", get(update::state))

@@ -659,3 +659,31 @@ export interface RegistryCredential {
   password: string;
   createdAt: string;
 }
+
+/** 模型账号 */
+export interface ModelAccount {
+  id: number;
+  name: string;
+  provider: string;
+  baseUrl: string;
+  apiKeyMasked: string;
+  models: string[];
+  createdAt: string;
+}
+
+/** 智能体 */
+export interface Agent {
+  id: number;
+  name: string;
+  template: string;
+  version: string;
+  webuiPort: number;
+  gatewayToken: string;
+  allowAddresses: string[];
+  modelAccountId: number | null;
+  model: string;
+  backupModel: string;
+  createdAt: string;
+  status: string;
+  container: string;
+}

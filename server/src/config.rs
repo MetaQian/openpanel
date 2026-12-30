@@ -25,6 +25,8 @@ pub struct Config {
     pub jwt_secret: Option<String>,
     /// ACME 使用 Let's Encrypt Staging 环境（测试用，避免触发生产限频）
     pub acme_staging: bool,
+    /// ghcr.io 镜像加速前缀（如 https://ghcr.nju.edu.cn）；为空直连 ghcr.io
+    pub ghcr_mirror: Option<String>,
 }
 
 impl Default for Config {
@@ -41,6 +43,7 @@ impl Default for Config {
             apps_registry_url: None,
             jwt_secret: None,
             acme_staging: false,
+            ghcr_mirror: None,
         }
     }
 }
@@ -50,10 +53,15 @@ impl Config {
     pub fn load() -> anyhow::Result<Self> {
         let mut config = Self::default();
 
-        // 配置文件：当前目录或数据目录下的 openpanel.toml
+        // 配置文件候选路径：当前目录 + 数据目录（数据目录受环境变量影响，
+        // 但 toml 加载会整体替换 config，故此处只解析路径不写入 config）
+        let env_data_dir = std::env::var("OPENPANEL_DATA_DIR")
+            .ok()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| config.data_dir.clone());
         let candidates = [
             PathBuf::from("openpanel.toml"),
-            config.data_dir.join("openpanel.toml"),
+            env_data_dir.join("openpanel.toml"),
         ];
         for path in candidates {
             if path.is_file() {
@@ -65,7 +73,7 @@ impl Config {
             }
         }
 
-        // 环境变量覆盖
+        // 环境变量覆盖（文件加载之后，优先级最高）
         if let Ok(v) = std::env::var("OPENPANEL_HOST") {
             config.host = v;
         }
@@ -92,6 +100,13 @@ impl Config {
         }
         if let Ok(v) = std::env::var("OPENPANEL_ACME_STAGING") {
             config.acme_staging = matches!(v.trim(), "1" | "true" | "yes" | "on");
+        }
+        if let Ok(v) = std::env::var("OPENPANEL_GHCR_MIRROR") {
+            config.ghcr_mirror = if v.trim().is_empty() {
+                None
+            } else {
+                Some(v.trim().to_string())
+            };
         }
 
         // 默认静态资源目录：./web/dist（存在时启用）

@@ -12,6 +12,8 @@ pub mod guide;
 pub mod logs;
 pub mod nginx;
 pub mod monitor;
+pub mod agent;
+pub mod model_account;
 pub mod process;
 pub mod registry;
 pub mod runtime;
