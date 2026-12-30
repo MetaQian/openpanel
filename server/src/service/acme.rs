@@ -224,6 +224,28 @@ fn pending_store() -> &'static Mutex<HashMap<String, std::sync::Arc<PendingDns>>
     PENDING_DNS.get_or_init(Default::default)
 }
 
+/// 获取订单对象：LE 生产环境偶发"创建后立即可查却 404"（多区域 eventual consistency），
+/// 对 404 做有限重试；其余错误直接抛出
+async fn fetch_order(client: &AcmeClient, url: &str) -> AppResult<Value> {
+    let mut last = None;
+    for attempt in 1..=3 {
+        let resp = client.jws_request(url, None, None).await?;
+        if resp.ok() {
+            return Ok(resp.body);
+        }
+        if resp.status == 404 {
+            tracing::warn!("订单 GET 404（第 {attempt} 次），重试: {url}");
+            last = Some(resp);
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            continue;
+        }
+        return Err(acme_error(&resp));
+    }
+    Err(last
+        .map(|r| acme_error(&r))
+        .unwrap_or_else(|| AppError::Internal(anyhow::anyhow!("获取订单失败"))))
+}
+
 /// 生成证书私钥与 CSR（签发流程共用）
 fn generate_csr(domains: &[String]) -> AppResult<(String, String)> {
     let mut params = rcgen::CertificateParams::new(domains.to_vec())
@@ -282,13 +304,10 @@ pub async fn prepare_dns(
         .clone()
         .or_else(|| order.body["orderUrl"].as_str().map(|s| s.to_string()))
         .ok_or_else(|| AppError::Internal(anyhow::anyhow!("订单响应缺少 orderUrl")))?;
-    let order_obj = client.jws_request(&order_url, None, None).await?;
-    if !order_obj.ok() {
-        return Err(acme_error(&order_obj));
-    }
+    let order_body = fetch_order(&client, &order_url).await?;
     // 逐授权项取出 dns-01 挑战并计算 TXT 值
     let mut challenges = Vec::new();
-    let authz_urls: Vec<String> = order_obj.body["authorizations"]
+    let authz_urls: Vec<String> = order_body["authorizations"]
         .as_array()
         .map(|arr| {
             arr.iter()
@@ -432,10 +451,7 @@ pub async fn complete_dns(
     }
     // finalize + 等待签发 + 下载
     progress("提交 CSR，等待证书签发...".into());
-    let mut order_state = client
-        .jws_request(&order_url, None, None)
-        .await?
-        .body;
+    let mut order_state = fetch_order(&client, &order_url).await?;
     let fin = client
         .jws_request(
             order_state["finalize"].as_str().unwrap_or_default(),
@@ -977,11 +993,7 @@ pub async fn issue(
         .or_else(|| order.body["orderUrl"].as_str().map(|s| s.to_string()))
         .ok_or_else(|| AppError::Internal(anyhow::anyhow!("订单响应缺少 orderUrl")))?;
     // newOrder 响应体通常为空，授权项与 finalize 地址要再取一次订单对象
-    let order_obj = client.jws_request(&order_url, None, None).await?;
-    if !order_obj.ok() {
-        return Err(acme_error(&order_obj));
-    }
-    let order = order_obj.body;
+    let order = fetch_order(&client, &order_url).await?;
 
     // 3. 逐个完成授权
     let sink = if challenge == Challenge::Http {

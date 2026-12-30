@@ -138,7 +138,7 @@ pub async fn acme_apply(
 pub async fn dns_prepare(
     State(state): State<AppState>,
     _user: AuthUser,
-    Json(req): Json<AcmeApplyRequest>,
+    Json(req): Json<DnsPrepareRequest>,
 ) -> AppResult<Json<acme::DnsPrepareResult>> {
     let mut domains: Vec<String> = req
         .domains
@@ -178,6 +178,16 @@ pub async fn dns_prepare(
     )
     .await?;
     Ok(Json(result))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DnsPrepareRequest {
+    pub domains: Vec<String>,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
