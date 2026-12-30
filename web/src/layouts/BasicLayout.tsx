@@ -106,7 +106,13 @@ export default function BasicLayout() {
           <Space size="middle">
             {panelVersion && (
               <Badge dot={hasUpdate} offset={[2, -2]}>
-                <Tag color="processing">v{panelVersion}</Tag>
+                <Tag
+                  color="processing"
+                  style={hasUpdate ? { cursor: 'pointer' } : undefined}
+                  onClick={hasUpdate ? () => navigate('/update') : undefined}
+                >
+                  v{panelVersion}
+                </Tag>
               </Badge>
             )}
             <Dropdown menu={{ items: userMenu, onClick: handleUserMenu }}>

@@ -31,6 +31,7 @@ import RuntimePage from './pages/website/runtime';
 import ResolvedPage from './pages/placeholder';
 import SystemPage from './pages/host/system';
 import SnapshotPage from './pages/snapshot';
+import UpdatePage from './pages/update';
 import { useAuthStore } from './stores/auth';
 
 // 监控页引入 echarts，懒加载以减小首屏体积
@@ -81,6 +82,7 @@ export default function App() {
         <Route path="host/ssh" element={<SshPage />} />
         <Route path="host/system" element={<SystemPage />} />
         <Route path="snapshot" element={<SnapshotPage />} />
+        <Route path="update" element={<UpdatePage />} />
         <Route path="log" element={<LogPage />} />
         <Route path="container/overview" element={<ContainerOverviewPage />} />
         <Route path="container/containers" element={<ContainersPage />} />
