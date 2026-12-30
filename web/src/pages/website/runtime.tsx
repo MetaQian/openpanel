@@ -16,12 +16,14 @@ import type { TableProps } from 'antd';
 import {
   DeleteOutlined,
   EditOutlined,
+  FolderOutlined,
   FileTextOutlined,
   PlusOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { runtimeApi, type RuntimeSaveBody } from '../../api/runtime';
+import DirectoryPicker from '../../components/DirectoryPicker';
 import type { RuntimeEnv, RuntimeModule } from '../../api/types';
 
 const TYPE_META: Record<string, { label: string; versions: string[]; cmd: string; port: number }> = {
@@ -69,6 +71,7 @@ export default function RuntimePage() {
   const [modules, setModules] = useState<RuntimeModule[]>([]);
   const [newPkg, setNewPkg] = useState('');
   const [pkgBusy, setPkgBusy] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -385,12 +388,20 @@ export default function RuntimePage() {
           </div>
           <div>
             <Typography.Text>源码目录（宿主绝对路径，容器内同路径挂载）</Typography.Text>
-            <Input
-              style={{ marginTop: 6 }}
-              value={form.sourceDir}
-              onChange={(e) => setForm((f) => ({ ...f, sourceDir: e.target.value }))}
-              placeholder="/opt/openpanel-data/apps/my-api"
-            />
+            <Space.Compact style={{ width: '100%', marginTop: 6 }}>
+              <Input
+                value={form.sourceDir}
+                onChange={(e) => setForm((f) => ({ ...f, sourceDir: e.target.value }))}
+                placeholder="/opt/openpanel-data/apps/my-api"
+              />
+              <Button
+                icon={<FolderOutlined />}
+                onClick={() => setPickerOpen(true)}
+                title="浏览服务器目录"
+              >
+                浏览
+              </Button>
+            </Space.Compact>
           </div>
           <div>
             <Typography.Text>启动命令</Typography.Text>
@@ -555,6 +566,17 @@ export default function RuntimePage() {
           />
         </Space>
       </Drawer>
+
+      <DirectoryPicker
+        open={pickerOpen}
+        title="选择源码目录"
+        initialPath={form.sourceDir || '/opt/openpanel-data/apps'}
+        onCancel={() => setPickerOpen(false)}
+        onSelect={(p) => {
+          setForm((f) => ({ ...f, sourceDir: p }));
+          setPickerOpen(false);
+        }}
+      />
     </div>
   );
 }
