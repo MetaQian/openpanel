@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Avatar, Button, Dropdown, Layout, Menu, Space, Tag } from 'antd';
 import type { MenuProps } from 'antd';
@@ -15,6 +15,15 @@ import { useAuthStore } from '../stores/auth';
 const { Sider, Header, Content } = Layout;
 
 export default function BasicLayout() {
+  const [panelVersion, setPanelVersion] = useState('');
+
+  useEffect(() => {
+    fetch('/api/v1/health')
+      .then((r) => r.json())
+      .then((d) => setPanelVersion(d.version ? `v${d.version}` : 'v'))
+      .catch(() => setPanelVersion('v'));
+  }, []);
+
   const [collapsed, setCollapsed] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -80,7 +89,7 @@ export default function BasicLayout() {
             onClick={() => setCollapsed((v) => !v)}
           />
           <Space size="middle">
-            <Tag color="processing">v0.1.0</Tag>
+            <Tag color="processing">v{panelVersion}</Tag>
             <Dropdown menu={{ items: userMenu, onClick: handleUserMenu }}>
               <Space style={{ cursor: 'pointer' }}>
                 <Avatar size="small" style={{ backgroundColor: '#1677ff' }} icon={<UserOutlined />} />
