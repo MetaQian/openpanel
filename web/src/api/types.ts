@@ -491,6 +491,9 @@ export interface Website {
   rewrite: string;
   denyIps: string;
   listenIpv6: boolean;
+  /** 绑定的运行环境 */
+  runtimeId: number | null;
+  runtimeName: string | null;
 }
 
 export interface NginxStatus {

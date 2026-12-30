@@ -24,6 +24,17 @@ pub struct Website {
     pub deny_ips: String,
     /// 是否监听 IPv6
     pub listen_ipv6: bool,
+    /// 绑定的运行环境（反代到其端口）
+    pub runtime_id: Option<i64>,
+    pub runtime_name: Option<String>,
+}
+
+/// 三态反序列化：缺省 → None（不修改）；null → Some(Value::Null)（解除）；值 → Some(v)
+fn runtime_id_tristate<'de, D>(d: D) -> Result<Option<serde_json::Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Some(serde_json::Value::deserialize(d)?))
 }
 
 /// 网站更新请求（None 表示不修改）
@@ -49,6 +60,10 @@ pub struct WebsiteUpdateRequest {
     pub deny_ips: Option<String>,
     #[serde(default)]
     pub listen_ipv6: Option<bool>,
+    /// 运行环境绑定三态：数字=绑定 / null=解除 / 缺省=不修改
+    /// （serde 的 Option 无法区分 null 与缺省，故用 Value + 自定义反序列化承载）
+    #[serde(default, deserialize_with = "runtime_id_tristate")]
+    pub runtime_id: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -70,6 +85,9 @@ pub struct WebsiteCreateRequest {
     /// 创建时绑定证书（可选）
     #[serde(default)]
     pub ssl_cert_id: Option<i64>,
+    /// 绑定运行环境（可选；绑定后强制反向代理到其端口）
+    #[serde(default)]
+    pub runtime_id: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]

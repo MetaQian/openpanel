@@ -13,6 +13,7 @@ export const nginxApi = {
     remarks?: string;
     listenIpv6?: boolean;
     sslCertId?: number;
+    runtimeId?: number | null;
   }) => api.post<Website>('/nginx/sites', body),
   updateSite: (
     id: number,
@@ -26,6 +27,7 @@ export const nginxApi = {
       rewrite?: string;
       denyIps?: string;
       listenIpv6?: boolean;
+      runtimeId?: number | null;
     },
   ) => api.put<Website>(`/nginx/sites/${id}`, body),
   setDefault: (id: number) => api.post<void>(`/nginx/sites/${id}/default`),

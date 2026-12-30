@@ -20,7 +20,9 @@ import { PlusOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons
 import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { nginxApi } from '../../api/nginx';
+import { runtimeApi } from '../../api/runtime';
 import type { NginxCert, NginxStatus, Website } from '../../api/types';
+import type { RuntimeEnv } from '../../api/types';
 import InstallGuide from '../../components/InstallGuide';
 
 const SPA_REWRITE = 'try_files $uri $uri/ /index.html;';
@@ -42,6 +44,7 @@ export default function SitesPage() {
     listenIpv6: false,
     sslCertId: undefined as number | undefined,
     remarks: '',
+    runtimeId: null as number | null,
   });
   const [codeTouched, setCodeTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -59,11 +62,14 @@ export default function SitesPage() {
     rewrite: '',
     denyIps: '',
     listenIpv6: false,
+    runtimeId: null as number | null,
   });
   const [saving, setSaving] = useState(false);
 
   // 证书
   const [certs, setCerts] = useState<NginxCert[]>([]);
+  // 运行环境（网站可绑定，自动反代到其端口）
+  const [runtimes, setRuntimes] = useState<RuntimeEnv[]>([]);
 
   // 日志 / 配置
   const [logsText, setLogsText] = useState<string | null>(null);
@@ -78,6 +84,7 @@ export default function SitesPage() {
         setItems(await nginxApi.sites());
         setCerts(await nginxApi.certs());
       }
+      setRuntimes(await runtimeApi.list().catch(() => []));
     } catch {
       // 已提示
     } finally {
@@ -102,6 +109,7 @@ export default function SitesPage() {
       rewrite: site.rewrite,
       denyIps: site.denyIps,
       listenIpv6: site.listenIpv6,
+      runtimeId: site.runtimeId ?? null,
     });
     setLogsText(null);
     setConfText(null);
@@ -121,6 +129,7 @@ export default function SitesPage() {
         rewrite: draft.rewrite,
         denyIps: draft.denyIps,
         listenIpv6: draft.listenIpv6,
+        runtimeId: draft.runtimeId,
       });
       message.success('设置已保存');
       setEditSite(updated);
@@ -140,6 +149,10 @@ export default function SitesPage() {
       message.warning('请填写主域名与代号');
       return;
     }
+    if (form.kind === 'runtime' && !form.runtimeId) {
+      message.warning('请选择运行环境');
+      return;
+    }
     if (form.kind === 'proxy' && !form.proxyPass.trim()) {
       message.warning('请填写代理地址');
       return;
@@ -150,8 +163,9 @@ export default function SitesPage() {
       await nginxApi.createSite({
         name,
         domain,
-        kind: form.kind,
+        kind: form.kind === 'runtime' ? 'proxy' : form.kind,
         proxyPass: form.kind === 'proxy' ? form.proxyPass.trim() : undefined,
+        runtimeId: form.kind === 'runtime' ? form.runtimeId : undefined,
         listenIpv6: form.listenIpv6,
         sslCertId: form.sslCertId,
         remarks: form.remarks.trim(),
@@ -168,6 +182,7 @@ export default function SitesPage() {
         listenIpv6: false,
         sslCertId: undefined,
         remarks: '',
+        runtimeId: null,
       });
       void load();
     } catch {
@@ -250,6 +265,13 @@ export default function SitesPage() {
       ),
     },
     {
+      title: '运行环境',
+      dataIndex: 'runtimeName',
+      width: 130,
+      render: (v: string | null) =>
+        v ? <Tag color="geekblue">{v}</Tag> : <Typography.Text type="secondary">-</Typography.Text>,
+    },
+    {
       title: 'SSL',
       dataIndex: 'sslCertName',
       width: 120,
@@ -328,6 +350,28 @@ export default function SitesPage() {
                   onChange={(e) => setDraft({ ...draft, remarks: e.target.value })}
                   style={{ marginTop: 4 }}
                 />
+              </div>
+              <div>
+                <Typography.Text type="secondary">运行环境</Typography.Text>
+                <Select
+                  style={{ width: '100%', marginTop: 4 }}
+                  placeholder="不绑定（清除后保留当前代理地址）"
+                  allowClear
+                  value={draft.runtimeId}
+                  onChange={(v) => setDraft({ ...draft, runtimeId: v ?? null })}
+                  options={runtimes.map((r) => ({
+                    value: r.id,
+                    label: `${r.name}（${r.type} · 127.0.0.1:${r.port}）`,
+                  }))}
+                />
+                {draft.runtimeId ? (
+                  <Typography.Text
+                    type="secondary"
+                    style={{ fontSize: 12, display: 'block', marginTop: 4 }}
+                  >
+                    保存后站点类型将变为反向代理，上游地址为运行环境的 127.0.0.1 端口
+                  </Typography.Text>
+                ) : null}
               </div>
               <Space>
                 <Typography.Text type="secondary">设为默认站点</Typography.Text>
@@ -544,9 +588,7 @@ export default function SitesPage() {
               >
                 <Radio value="static">静态站</Radio>
                 <Radio value="proxy">反向代理</Radio>
-                <Tooltip title="运行环境模块开发中">
-                  <Radio disabled value="runtime">运行环境</Radio>
-                </Tooltip>
+                <Radio value="runtime">运行环境</Radio>
                 <Tooltip title="应用商店一键部署开发中">
                   <Radio disabled value="app">一键部署</Radio>
                 </Tooltip>
@@ -598,6 +640,27 @@ export default function SitesPage() {
               style={{ marginTop: 4 }}
             />
           </div>
+          {form.kind === 'runtime' && (
+            <div>
+              <Typography.Text type="secondary">运行环境</Typography.Text>
+              <Select
+                style={{ width: '100%', marginTop: 4 }}
+                placeholder="选择已创建的运行环境"
+                value={form.runtimeId}
+                onChange={(v) => setForm({ ...form, runtimeId: v })}
+                options={runtimes.map((r) => ({
+                  value: r.id,
+                  label: `${r.name}（${r.type} · 127.0.0.1:${r.port}）`,
+                }))}
+              />
+              <Typography.Text
+                type="secondary"
+                style={{ fontSize: 12, display: 'block', marginTop: 4 }}
+              >
+                站点将反向代理到所选运行环境的监听端口
+              </Typography.Text>
+            </div>
+          )}
           {form.kind === 'proxy' && (
             <div>
               <Typography.Text type="secondary">代理地址</Typography.Text>

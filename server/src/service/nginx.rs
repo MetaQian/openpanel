@@ -82,16 +82,20 @@ pub async fn status() -> AppResult<NginxStatus> {
 
 const LIST_SITES_SQL: &str = "SELECT w.id, w.name, w.domain, w.kind, w.root, w.proxy_pass,
        w.created_at, w.remarks, w.default_site, w.force_https, w.ssl_cert_id,
-       w.rewrite, w.deny_ips, w.listen_ipv6, c.name AS ssl_cert_name
+       w.rewrite, w.deny_ips, w.listen_ipv6, w.runtime_id, c.name AS ssl_cert_name,
+       r.name AS runtime_name
   FROM websites w
   LEFT JOIN nginx_certs c ON c.id = w.ssl_cert_id
+  LEFT JOIN runtime_envs r ON r.id = w.runtime_id
  ORDER BY w.id";
 
 const GET_SITE_SQL: &str = "SELECT w.id, w.name, w.domain, w.kind, w.root, w.proxy_pass,
        w.created_at, w.remarks, w.default_site, w.force_https, w.ssl_cert_id,
-       w.rewrite, w.deny_ips, w.listen_ipv6, c.name AS ssl_cert_name
+       w.rewrite, w.deny_ips, w.listen_ipv6, w.runtime_id, c.name AS ssl_cert_name,
+       r.name AS runtime_name
   FROM websites w
   LEFT JOIN nginx_certs c ON c.id = w.ssl_cert_id
+  LEFT JOIN runtime_envs r ON r.id = w.runtime_id
  WHERE w.id = ?";
 
 pub async fn list_sites(pool: &SqlitePool) -> AppResult<Vec<Website>> {
@@ -309,7 +313,20 @@ pub async fn create_site(
     }
     ensure_web_ports_free().await?;
 
-    let (root, proxy_pass) = match req.kind.as_str() {
+    // 绑定运行环境：强制反向代理并生成上游地址
+    let mut kind = req.kind.clone();
+    let mut runtime_target: Option<String> = None;
+    if let Some(rid) = req.runtime_id {
+        let (port,): (i64,) = sqlx::query_as("SELECT port FROM runtime_envs WHERE id = ?")
+            .bind(rid)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| AppError::BadRequest("运行环境不存在".into()))?;
+        kind = "proxy".to_string();
+        runtime_target = Some(format!("http://127.0.0.1:{port}"));
+    }
+
+    let (root, proxy_pass) = match kind.as_str() {
         "static" => {
             let root = match req.root.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
                 Some(r) => PathBuf::from(r),
@@ -327,11 +344,14 @@ pub async fn create_site(
             (root.to_string_lossy().into_owned(), String::new())
         }
         "proxy" => {
-            let target = req
+            let target = runtime_target
+                .as_deref()
+                .or(req
                 .proxy_pass
                 .as_deref()
                 .map(str::trim)
                 .filter(|p| p.starts_with("http://") || p.starts_with("https://"))
+                )
                 .ok_or_else(|| {
                     AppError::BadRequest("反向代理目标需以 http:// 或 https:// 开头".into())
                 })?;
@@ -341,16 +361,17 @@ pub async fn create_site(
     };
 
     let id = sqlx::query(
-        "INSERT INTO websites (name, domain, kind, root, proxy_pass, listen_ipv6, ssl_cert_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO websites (name, domain, kind, root, proxy_pass, listen_ipv6, ssl_cert_id, runtime_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&req.name)
     .bind(&req.domain)
-    .bind(&req.kind)
+    .bind(&kind)
     .bind(&root)
     .bind(&proxy_pass)
     .bind(req.listen_ipv6)
     .bind(req.ssl_cert_id)
+    .bind(req.runtime_id)
     .execute(pool)
     .await
     .map_err(|e| {
@@ -470,10 +491,32 @@ pub async fn update_site(
     if let Some(v6) = req.listen_ipv6 {
         site.listen_ipv6 = v6;
     }
+    // 运行环境绑定：数字=绑定 / null=解除 / 缺省=不修改
+    if let Some(val) = &req.runtime_id {
+        match val {
+            serde_json::Value::Null => {
+                site.runtime_id = None;
+            }
+            serde_json::Value::Number(n) => {
+                let runtime_id = n
+                    .as_i64()
+                    .ok_or_else(|| AppError::BadRequest("运行环境 ID 不合法".into()))?;
+                let (port,): (i64,) = sqlx::query_as("SELECT port FROM runtime_envs WHERE id = ?")
+                    .bind(runtime_id)
+                    .fetch_optional(pool)
+                    .await?
+                    .ok_or_else(|| AppError::BadRequest("运行环境不存在".into()))?;
+                site.runtime_id = Some(runtime_id);
+                site.kind = "proxy".to_string();
+                site.proxy_pass = format!("http://127.0.0.1:{port}");
+            }
+            _ => return Err(AppError::BadRequest("运行环境参数不合法".into())),
+        }
+    }
 
     sqlx::query(
         "UPDATE websites SET domain = ?, root = ?, proxy_pass = ?, remarks = ?,
-         force_https = ?, ssl_cert_id = ?, rewrite = ?, deny_ips = ?, listen_ipv6 = ?
+         force_https = ?, ssl_cert_id = ?, rewrite = ?, deny_ips = ?, listen_ipv6 = ?, runtime_id = ?
          WHERE id = ?",
     )
     .bind(&site.domain)
@@ -485,6 +528,7 @@ pub async fn update_site(
     .bind(&site.rewrite)
     .bind(&site.deny_ips)
     .bind(site.listen_ipv6)
+    .bind(site.runtime_id)
     .bind(id)
     .execute(pool)
     .await?;
@@ -497,7 +541,7 @@ pub async fn update_site(
         // 回滚：恢复数据库与配置
         sqlx::query(
             "UPDATE websites SET domain = ?, root = ?, proxy_pass = ?, remarks = ?,
-             force_https = ?, ssl_cert_id = ?, rewrite = ?, deny_ips = ?, listen_ipv6 = ?
+             force_https = ?, ssl_cert_id = ?, rewrite = ?, deny_ips = ?, listen_ipv6 = ?, runtime_id = ?
              WHERE id = ?",
         )
         .bind(&before.domain)
@@ -509,6 +553,7 @@ pub async fn update_site(
         .bind(&before.rewrite)
         .bind(&before.deny_ips)
         .bind(before.listen_ipv6)
+        .bind(before.runtime_id)
         .bind(id)
         .execute(pool)
         .await?;
@@ -519,7 +564,7 @@ pub async fn update_site(
     }
     reload().await?;
     tracing::info!("更新网站设置: {}", site.name);
-    Ok(site)
+    Ok(get_site(pool, id).await?)
 }
 
 pub async fn delete_site(pool: &SqlitePool, id: i64) -> AppResult<()> {
