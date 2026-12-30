@@ -80,18 +80,16 @@ async fn do_create(
     tasks.push(task_id, "备份数据库...".to_string());
     // 先落库（快照副本将包含本条记录），任一步失败则清理行与文件
     let final_path = dir.join(format!("{name}.tar.gz"));
-    sqlx::query(
-        "INSERT INTO snapshots (name, note, path, size, version) VALUES (?, ?, ?, 0, ?)",
+    // RETURNING id 与插入同语句同连接，避免连接池下 last_insert_rowid 串连接
+    let row_id: (i64,) = sqlx::query_as(
+        "INSERT INTO snapshots (name, note, path, size, version) VALUES (?, ?, ?, 0, ?) RETURNING id",
     )
     .bind(name)
     .bind(note)
     .bind(final_path.to_string_lossy().to_string())
     .bind(env!("CARGO_PKG_VERSION"))
-    .execute(pool)
+    .fetch_one(pool)
     .await?;
-    let row_id: (i64,) = sqlx::query_as("SELECT last_insert_rowid()")
-        .fetch_one(pool)
-        .await?;
     let cleanup_fail = |e: AppError| async {
         let _ = sqlx::query("DELETE FROM snapshots WHERE id = ?")
             .bind(row_id.0)
