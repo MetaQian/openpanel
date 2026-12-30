@@ -584,3 +584,39 @@ export interface CronExecution {
   status: string;
   outputHead: string | null;
 }
+
+/** 工具箱：DNS 配置 */
+export interface DnsInfo {
+  resolved: boolean;
+  symlink: string | null;
+  nameservers: string[];
+}
+
+/** 工具箱：Swap 状态 */
+export interface SwapInfo {
+  enabled: boolean;
+  totalBytes: number;
+  freeBytes: number;
+  devices: string[];
+}
+
+/** 工具箱：时间与 NTP */
+export interface TimeInfo {
+  now: string;
+  ntp: boolean;
+  synchronized: boolean;
+  servers: string[];
+  timezone: string;
+}
+
+/** 工具箱：Fail2ban 状态 */
+export interface Fail2banInfo {
+  installed: boolean;
+  active: boolean;
+  boot: boolean;
+  jailConfigured: boolean;
+  maxretry: number;
+  bantime: number;
+  banned: string[];
+  totalBanned: number;
+}

@@ -167,6 +167,20 @@ pub fn router(state: AppState) -> Router {
             get(toolbox::hosts_list).post(toolbox::hosts_add),
         )
         .route("/toolbox/hosts/delete", post(toolbox::hosts_delete))
+        .route("/toolbox/dns", get(toolbox::dns_info).put(toolbox::dns_set))
+        .route("/toolbox/swap", get(toolbox::swap_info))
+        .route("/toolbox/swap/create", post(toolbox::swap_create))
+        .route("/toolbox/swap/disable", post(toolbox::swap_disable))
+        .route("/toolbox/swap/enable", post(toolbox::swap_enable))
+        .route("/toolbox/swap/remove", post(toolbox::swap_remove))
+        .route("/toolbox/time", get(toolbox::time_info))
+        .route("/toolbox/time/ntp", post(toolbox::time_set_ntp))
+        .route("/toolbox/time/set", post(toolbox::time_set))
+        .route("/toolbox/fail2ban", get(toolbox::fail2ban_info))
+        .route("/toolbox/fail2ban/install", post(toolbox::fail2ban_install))
+        .route("/toolbox/fail2ban/action", post(toolbox::fail2ban_action))
+        .route("/toolbox/fail2ban/config", post(toolbox::fail2ban_config))
+        .route("/toolbox/fail2ban/unban", post(toolbox::fail2ban_unban))
         .nest(
             "/firewall",
             Router::new()
