@@ -286,19 +286,25 @@ function QuickTab() {
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <div>
-        <Typography.Text strong>DNS 服务器</Typography.Text>
-        {dns?.resolved && (
-          <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
-            当前由 systemd-resolved 管理（{dns.symlink}），修改将写入 resolved 配置
-          </Typography.Text>
-        )}
-        <Input.TextArea
-          rows={3}
-          style={{ marginTop: 8, maxWidth: 420 }}
-          value={dnsText}
-          onChange={(e) => setDnsText(e.target.value)}
-          placeholder={'223.5.5.5\n119.29.29.29'}
-        />
+        <div>
+          <Typography.Text strong>DNS 服务器</Typography.Text>
+          {dns?.resolved && (
+            <Typography.Text
+              type="secondary"
+              style={{ marginLeft: 8, fontSize: 12 }}
+            >
+              当前由 systemd-resolved 管理（{dns.symlink}），修改将写入 resolved 配置
+            </Typography.Text>
+          )}
+        </div>
+        <div style={{ marginTop: 8, maxWidth: 420 }}>
+          <Input.TextArea
+            rows={3}
+            value={dnsText}
+            onChange={(e) => setDnsText(e.target.value)}
+            placeholder={'223.5.5.5\n119.29.29.29'}
+          />
+        </div>
         <div style={{ marginTop: 8 }}>
           <Button
             type="primary"
@@ -322,14 +328,19 @@ function QuickTab() {
       </div>
 
       <div>
-        <Typography.Text strong>Swap</Typography.Text>
-        {swap && (
-          <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
-            {swap.enabled
-              ? `已启用 ${formatBytes(swap.totalBytes)}（空闲 ${formatBytes(swap.freeBytes)}）：${swap.devices.join(', ')}`
-              : '未启用'}
-          </Typography.Text>
-        )}
+        <div>
+          <Typography.Text strong>Swap</Typography.Text>
+          {swap && (
+            <Typography.Text
+              type="secondary"
+              style={{ marginLeft: 8, fontSize: 12 }}
+            >
+              {swap.enabled
+                ? `已启用 ${formatBytes(swap.totalBytes)}（空闲 ${formatBytes(swap.freeBytes)}）：${swap.devices.join(', ')}`
+                : '未启用'}
+            </Typography.Text>
+          )}
+        </div>
         <Space style={{ marginTop: 8 }} wrap>
           <InputNumber
             min={1}
@@ -346,7 +357,10 @@ function QuickTab() {
             创建 Swap
           </Button>
           {swap?.enabled ? (
-            <Popconfirm title="停用所有 swap？" onConfirm={() => void run(() => quickApi.swapDisable(), 'Swap 已停用')}>
+            <Popconfirm
+              title="停用所有 swap？"
+              onConfirm={() => void run(() => quickApi.swapDisable(), 'Swap 已停用')}
+            >
               <Button loading={busy}>停用</Button>
             </Popconfirm>
           ) : (
@@ -366,12 +380,18 @@ function QuickTab() {
       </div>
 
       <div>
-        <Typography.Text strong>时间与 NTP</Typography.Text>
-        {time && (
-          <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
-            {time.now}（{time.timezone}）· NTP {time.ntp ? (time.synchronized ? '已同步' : '已开启未同步') : '关闭'}
-          </Typography.Text>
-        )}
+        <div>
+          <Typography.Text strong>时间与 NTP</Typography.Text>
+          {time && (
+            <Typography.Text
+              type="secondary"
+              style={{ marginLeft: 8, fontSize: 12 }}
+            >
+              {time.now}（{time.timezone}）· NTP{' '}
+              {time.ntp ? (time.synchronized ? '已同步' : '已开启未同步') : '关闭'}
+            </Typography.Text>
+          )}
+        </div>
         <Space style={{ marginTop: 8 }} wrap>
           <Typography.Text type="secondary">NTP 同步</Typography.Text>
           <Switch checked={ntpOn} onChange={setNtpOn} />
@@ -409,9 +429,7 @@ function QuickTab() {
           />
           <Popconfirm
             title="手动设置系统时间？建议先关闭 NTP。"
-            onConfirm={() =>
-              void run(() => quickApi.timeSet(setTimeText), '系统时间已设置')
-            }
+            onConfirm={() => void run(() => quickApi.timeSet(setTimeText), '系统时间已设置')}
           >
             <Button danger loading={busy}>
               设置时间
