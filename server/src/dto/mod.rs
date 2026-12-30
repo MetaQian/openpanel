@@ -11,6 +11,7 @@ mod log;
 mod nginx;
 mod overview;
 mod process;
+mod runtime;
 mod system;
 mod toolbox;
 
@@ -27,5 +28,6 @@ pub use log::*;
 pub use nginx::*;
 pub use overview::*;
 pub use process::*;
+pub use runtime::*;
 pub use system::*;
 pub use toolbox::*;

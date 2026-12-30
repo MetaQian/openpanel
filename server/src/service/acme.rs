@@ -529,7 +529,7 @@ static DIR_CACHE: std::sync::OnceLock<Mutex<HashMap<String, (std::time::Instant,
 const DIR_CACHE_TTL: Duration = Duration::from_secs(24 * 3600);
 
 async fn fetch_directory(http: &reqwest::Client, url: &str) -> AppResult<Value> {
-    if let Some((at, doc)) = DIR_CACHE
+    if let Some((_, doc)) = DIR_CACHE
         .get_or_init(Default::default)
         .lock()
         .await

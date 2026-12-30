@@ -530,6 +530,36 @@ export interface DnsPrepareResult {
   challenges: DnsChallengeInfo[];
 }
 
+/** 运行环境环境变量 */
+export interface RuntimeEnvVar {
+  key: string;
+  value: string;
+}
+
+/** 运行环境（容器化应用运行时） */
+export interface RuntimeEnv {
+  id: number;
+  name: string;
+  type: string;
+  version: string;
+  image: string;
+  sourceDir: string;
+  runCmd: string;
+  port: number;
+  env: RuntimeEnvVar[];
+  mountDirs: string[];
+  restartPolicy: string;
+  containerName: string;
+  status: string;
+  createdAt: string;
+}
+
+/** Node 已安装模块 */
+export interface RuntimeModule {
+  name: string;
+  version: string;
+}
+
 /** 计划任务 */
 export interface CronJob {
   id: number;

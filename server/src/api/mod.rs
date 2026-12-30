@@ -17,6 +17,7 @@ pub mod guide;
 pub mod logs;
 pub mod nginx;
 pub mod process;
+pub mod runtime;
 pub mod ssh;
 pub mod ssl;
 pub mod system;
@@ -97,6 +98,18 @@ pub fn router(state: AppState) -> Router {
         .route("/nginx/certs", get(nginx::list_certs).post(nginx::create_cert))
         .route("/nginx/certs/{id}", axum::routing::delete(nginx::delete_cert))
         .route("/nginx/certs/acme/apply", post(ssl::acme_apply))
+        .route("/runtimes", get(runtime::list).post(runtime::create))
+        .route(
+            "/runtimes/{id}",
+            axum::routing::put(runtime::update).delete(runtime::remove),
+        )
+        .route("/runtimes/{id}/action", post(runtime::action))
+        .route("/runtimes/{id}/logs", get(runtime::logs))
+        .route(
+            "/runtimes/{id}/modules",
+            get(runtime::modules_list).post(runtime::modules_install),
+        )
+        .route("/runtimes/{id}/modules/uninstall", post(runtime::modules_uninstall))
         .route("/nginx/certs/acme/dns/prepare", post(ssl::dns_prepare))
         .route("/nginx/certs/acme/dns/verify", post(ssl::dns_verify))
         .route("/nginx/certs/{id}/renew", post(ssl::acme_renew))
