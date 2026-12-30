@@ -170,8 +170,9 @@ export default function SystemPage() {
         {rowLabel('NTP 同步')}
         <Switch checked={ntpOn} onChange={setNtpOn} />
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 12 }}>
-        {rowLabel('NTP 服务器')}
+      {ntpOn && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 12 }}>
+          {rowLabel('NTP 服务器')}
         <Input
           style={{ width: 300 }}
           value={ntpText}
@@ -197,6 +198,7 @@ export default function SystemPage() {
           保存 NTP
         </Button>
       </div>
+      )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 12 }}>
         {rowLabel('手动时间')}
         <Input
