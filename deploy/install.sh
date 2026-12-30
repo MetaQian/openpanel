@@ -122,10 +122,32 @@ else
     [ "$actual" = "$EXPECTED_SHA" ]
   }
 
+  # DoH 解析（系统 DNS 污染时的回退）：返回第一个 A 记录
+  doh_ip() {
+    local host="$1" ip=""
+    for u in "https://doh.pub/dns-query?name=${host}&type=A" \
+             "https://dns.alidns.com/resolve?name=${host}&type=A"; do
+      ip=$(curl -fsS -m 8 -H "accept: application/dns-json" "$u" 2>/dev/null \
+        | grep -o '"data":"[0-9.]\{7,15\}"' | head -1 | cut -d'"' -f4)
+      [ -n "$ip" ] && break
+    done
+    echo "$ip"
+  }
+
   fetch_from() {
     # -C - 断点续传：限速网络下重试/重跑可接着传；180s 低于 1KB/s 才视为卡死
+    # DOH=1 时用 DoH 解析结果固定 IP（系统 DNS 污染回退）
+    local extra=()
+    if [ "${DOH:-0}" = 1 ]; then
+      local h ip
+      for h in github.com objects.githubusercontent.com release-assets.githubusercontent.com; do
+        ip=$(doh_ip "$h")
+        [ -n "$ip" ] && extra+=(--resolve "${h}:443:${ip}")
+      done
+    fi
     curl -fL -C - --retry-delay 2 --retry-all-errors --retry 8 \
       --connect-timeout 20 --speed-limit 1024 --speed-time 180 \
+      ${extra[@]+"${extra[@]}"} \
       --progress-bar "${AUTH[@]}" -o "$PARTIAL" "$1"
   }
 
@@ -140,6 +162,17 @@ else
       DOWNLOADED=1
       break
     fi
+    case "$U" in
+      *github.com*)
+        log "直连失败，尝试 DoH 解析回退..."
+        DOH=1
+        if fetch_from "$U"; then
+          DOWNLOADED=1
+          break
+        fi
+        DOH=0
+        ;;
+    esac
     # 保留断点文件：下次重试或重跑接着传
   done
   [ "$DOWNLOADED" = 1 ] || die "下载失败（私有仓库需设置 GITHUB_TOKEN；慢网络可设 http_proxy/https_proxy 或 OPENPANEL_MIRROR 镜像；也可用 OPENPANEL_LOCAL_TARBALL 离线安装）"
