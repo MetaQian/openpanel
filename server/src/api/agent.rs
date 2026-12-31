@@ -4,7 +4,8 @@ use axum::extract::{Path, State};
 use axum::Json;
 
 use crate::dto::{
-    Agent, AgentActionRequest, AgentCreateRequest, FetchModelsRequest, ModelAccount,
+    Agent, AgentActionRequest, AgentCreateRequest, AgentModelRequest, FetchModelsRequest,
+    ModelAccount,
     ModelAccountUpsertRequest,
 };
 use crate::error::AppResult;
@@ -77,5 +78,23 @@ pub async fn agents_action(
     Json(req): Json<AgentActionRequest>,
 ) -> AppResult<Json<()>> {
     agent::action(&state.db, &state.config.data_dir, id, &req.action).await?;
+    Ok(Json(()))
+}
+
+pub async fn agents_update_model(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<AgentModelRequest>,
+) -> AppResult<Json<()>> {
+    agent::update_model(
+        &state.db,
+        &state.config.data_dir,
+        id,
+        req.model_account_id,
+        &req.model,
+        &req.backup_model,
+    )
+    .await?;
     Ok(Json(()))
 }

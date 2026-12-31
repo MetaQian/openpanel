@@ -29,4 +29,8 @@ export const agentApi = {
     backupModel?: string;
   }) => api.post<string>('/agents', body),
   action: (id: number, action: string) => api.post<void>(`/agents/${id}/action`, { action }),
+  updateModel: (
+    id: number,
+    body: { modelAccountId?: number; model?: string; backupModel?: string },
+  ) => api.put<void>(`/agents/${id}/model`, body),
 };

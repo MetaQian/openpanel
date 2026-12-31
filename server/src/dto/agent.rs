@@ -99,3 +99,14 @@ pub struct FetchModelsRequest {
     #[serde(default)]
     pub api_key: String,
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentModelRequest {
+    #[serde(default)]
+    pub model_account_id: Option<i64>,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub backup_model: String,
+}

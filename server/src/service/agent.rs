@@ -428,6 +428,10 @@ pub async fn action(pool: &SqlitePool, data_dir: &Path, id: i64, action: &str) -
     if !dir.exists() {
         return Err(AppError::BadRequest("智能体目录不存在".into()));
     }
+    // 启动/重启/升级前同步模型账号配置（key 轮转等变更自动跟进）
+    if matches!(action, "start" | "restart" | "upgrade") {
+        sync_model_config(pool, data_dir, &row).await?;
+    }
     match action {
         "start" | "stop" | "restart" => {
             let out = tokio::process::Command::new("docker")
@@ -495,4 +499,92 @@ async fn load_row(pool: &SqlitePool, id: i64) -> AppResult<Row> {
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| AppError::BadRequest("智能体不存在".into()))
+}
+
+/// 将智能体引用的模型账号配置同步进 openclaw.json（保留其余配置键）
+pub async fn sync_model_config(
+    pool: &SqlitePool,
+    data_dir: &Path,
+    row: &Row,
+) -> AppResult<()> {
+    let Some(acct_id) = row.model_account_id else {
+        return Ok(());
+    };
+    let acct = model_account::get(pool, acct_id).await?;
+    let provider_slug = slug(&acct.name);
+    let models: Vec<String> = serde_json::from_str(&acct.models).unwrap_or_default();
+    let dir = agent_dir(data_dir, &row.name);
+    let cfg_path = dir.join("config").join("openclaw.json");
+    let mut cfg: serde_json::Value = tokio::fs::read_to_string(&cfg_path)
+        .await
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| json!({}));
+    cfg["models"]["mode"] = json!("merge");
+    cfg["models"]["providers"][&provider_slug] = json!({
+        "baseUrl": acct.base_url,
+        "apiKey": acct.api_key,
+        "api": "openai-completions",
+        "models": models.iter().map(|m| json!({ "id": m, "name": m })).collect::<Vec<_>>(),
+    });
+    let pick = if !row.model.trim().is_empty() {
+        row.model.trim().to_string()
+    } else {
+        models.first().cloned().unwrap_or_default()
+    };
+    if !pick.is_empty() {
+        let mut model_cfg = json!({ "primary": format!("{provider_slug}/{pick}") });
+        if !row.backup_model.trim().is_empty() {
+            model_cfg["fallbacks"] =
+                json!([format!("{provider_slug}/{}", row.backup_model.trim())]);
+        }
+        cfg["agents"]["defaults"]["model"] = model_cfg;
+    }
+    if let Some(parent) = cfg_path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    tokio::fs::write(&cfg_path, serde_json::to_string_pretty(&cfg)?).await?;
+    let _ = tokio::process::Command::new("chown")
+        .args(["1000:1000"])
+        .arg(&cfg_path)
+        .status()
+        .await;
+    Ok(())
+}
+
+/// 修改智能体引用的模型账号/主模型/备用模型，重写配置并重启容器
+pub async fn update_model(
+    pool: &SqlitePool,
+    data_dir: &Path,
+    id: i64,
+    account_id: Option<i64>,
+    model: &str,
+    backup_model: &str,
+) -> AppResult<()> {
+    let row = load_row(pool, id).await?;
+    if let Some(aid) = account_id {
+        // 校验账号存在
+        model_account::get(pool, aid).await?;
+    }
+    sqlx::query(
+        "UPDATE agents SET model_account_id = ?, model = ?, backup_model = ? WHERE id = ?",
+    )
+    .bind(account_id)
+    .bind(model.trim())
+    .bind(backup_model.trim())
+    .bind(id)
+    .execute(pool)
+    .await?;
+    let row = load_row(pool, id).await?;
+    sync_model_config(pool, data_dir, &row).await?;
+    let dir = agent_dir(data_dir, &row.name);
+    if dir.exists() {
+        let _ = tokio::process::Command::new("docker")
+            .args(["compose", "restart"])
+            .current_dir(&dir)
+            .output()
+            .await;
+    }
+    tracing::info!("智能体 {} 模型配置已更新", row.name);
+    Ok(())
 }

@@ -39,6 +39,11 @@ function AgentsTab() {
   const [creating, setCreating] = useState(false);
   const selectedAccount = Form.useWatch('modelAccountId', form);
   const accountModels = accounts.find((a) => a.id === selectedAccount)?.models ?? [];
+  const [modelTarget, setModelTarget] = useState<Agent | null>(null);
+  const [mForm] = Form.useForm();
+  const [modelSaving, setModelSaving] = useState(false);
+  const mAccount = Form.useWatch('modelAccountId', mForm);
+  const mModels = accounts.find((a) => a.id === mAccount)?.models ?? [];
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -94,6 +99,35 @@ function AgentsTab() {
     }
   };
 
+  const openModel = (a: Agent) => {
+    setModelTarget(a);
+    mForm.setFieldsValue({
+      modelAccountId: a.modelAccountId ?? undefined,
+      model: a.model || undefined,
+      backupModel: a.backupModel || undefined,
+    });
+  };
+
+  const saveModel = async () => {
+    if (!modelTarget) return;
+    const v = await mForm.validateFields();
+    setModelSaving(true);
+    try {
+      await agentApi.updateModel(modelTarget.id, {
+        modelAccountId: v.modelAccountId,
+        model: v.model || '',
+        backupModel: v.backupModel || '',
+      });
+      message.success('模型配置已更新，容器重启中');
+      setModelTarget(null);
+      setTimeout(() => void load(), 2000);
+    } catch {
+      // 已提示
+    } finally {
+      setModelSaving(false);
+    }
+  };
+
   const columns: TableProps<Agent>['columns'] = [
     {
       title: '名称',
@@ -129,9 +163,12 @@ function AgentsTab() {
     {
       title: '操作',
       key: 'op',
-      width: 260,
+      width: 320,
       render: (_, a) => (
         <Space size={2} wrap>
+          <Button type="link" size="small" onClick={() => openModel(a)}>
+            模型
+          </Button>
           <Button type="link" size="small" onClick={() => void act(a, 'start')}>
             启动
           </Button>
@@ -246,6 +283,42 @@ function AgentsTab() {
         onClose={() => setTaskId(null)}
         onDone={() => void load()}
       />
+      <Modal
+        title={`模型设置（${modelTarget?.name ?? ''}）`}
+        open={!!modelTarget}
+        onCancel={() => setModelTarget(null)}
+        onOk={() => void saveModel()}
+        confirmLoading={modelSaving}
+        okText="保存"
+        cancelText="取消"
+      >
+        <Form form={mForm} layout="vertical">
+          <Form.Item name="modelAccountId" label="模型账号">
+            <Select
+              allowClear
+              placeholder="选择模型账号"
+              options={accounts.map((a) => ({ value: a.id, label: a.name }))}
+            />
+          </Form.Item>
+          <Form.Item name="model" label="主模型">
+            <Select
+              allowClear
+              placeholder="留空取账号首个模型"
+              options={mModels.map((m) => ({ value: m, label: m }))}
+            />
+          </Form.Item>
+          <Form.Item name="backupModel" label="备用模型">
+            <Select
+              allowClear
+              placeholder="可选"
+              options={mModels.map((m) => ({ value: m, label: m }))}
+            />
+          </Form.Item>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            保存后写入智能体配置并重启容器；模型账号的密钥变更也会在启动/重启/升级时自动同步。
+          </Typography.Text>
+        </Form>
+      </Modal>
     </div>
   );
 }
