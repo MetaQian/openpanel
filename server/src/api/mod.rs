@@ -93,6 +93,7 @@ pub fn router(state: AppState) -> Router {
         .route("/agents", get(agent::agents_list).post(agent::agents_create))
         .route("/agents/{id}/model", axum::routing::put(agent::agents_update_model))
         .route("/agents/{id}/action", post(agent::agents_action))
+        .route("/agents/{id}", axum::routing::delete(agent::agents_remove))
         .route("/registries", get(registry::list).post(registry::upsert))
         .route("/registries/{id}", axum::routing::delete(registry::remove))
         .route("/system/update/state", get(update::state))

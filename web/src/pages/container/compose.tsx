@@ -178,6 +178,8 @@ export default function ComposePage() {
       render: (v: string, row) =>
         v === 'appstore' ? (
           <Tag color="blue">软件商店{row.appKey ? ` · ${row.appKey}` : ''}</Tag>
+        ) : v === 'agent' ? (
+          <Tag color="purple">智能体</Tag>
         ) : (
           <Tag>手动</Tag>
         ),

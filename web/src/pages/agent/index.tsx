@@ -42,6 +42,7 @@ function AgentsTab() {
   const [modelTarget, setModelTarget] = useState<Agent | null>(null);
   const [mForm] = Form.useForm();
   const [modelSaving, setModelSaving] = useState(false);
+  const [actionTask, setActionTask] = useState<{ id: string; title: string } | null>(null);
   const mAccount = Form.useWatch('modelAccountId', mForm);
   const mModels = accounts.find((a) => a.id === mAccount)?.models ?? [];
 
@@ -90,10 +91,25 @@ function AgentsTab() {
   };
 
   const act = async (a: Agent, action: string) => {
+    if (action === 'remove') {
+      try {
+        await agentApi.remove(a.id);
+        message.success('已删除');
+        void load();
+      } catch {
+        // 已提示
+      }
+      return;
+    }
+    const titles: Record<string, string> = {
+      start: '启动智能体',
+      stop: '停止智能体',
+      restart: '重启智能体',
+      upgrade: '升级智能体',
+    };
     try {
-      await agentApi.action(a.id, action);
-      message.success('操作已执行');
-      setTimeout(() => void load(), 1500);
+      const tid = await agentApi.action(a.id, action);
+      setActionTask({ id: tid, title: titles[action] ?? '智能体操作' });
     } catch {
       // 已提示
     }
@@ -319,6 +335,12 @@ function AgentsTab() {
           </Typography.Text>
         </Form>
       </Modal>
+      <TaskModal
+        taskId={actionTask?.id ?? null}
+        title={actionTask?.title ?? ''}
+        onClose={() => setActionTask(null)}
+        onDone={() => void load()}
+      />
     </div>
   );
 }

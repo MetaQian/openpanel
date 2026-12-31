@@ -72,6 +72,15 @@ pub async fn list(data_dir: &Path, pool: &SqlitePool) -> AppResult<Vec<ComposePr
             .unwrap_or_default()
             .into_iter()
             .collect();
+    // 智能体项目：agents.name -> compose 项目名 agent-<name>
+    let agent_projects: std::collections::HashSet<String> =
+        sqlx::query_as::<_, (String,)>("SELECT name FROM agents")
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(n,)| format!("agent-{n}"))
+            .collect();
     for name in names {
         let dir = root.join(&name);
         // 无编排文件的空目录不算项目
@@ -100,6 +109,8 @@ pub async fn list(data_dir: &Path, pool: &SqlitePool) -> AppResult<Vec<ComposePr
             file_exists: true,
             source: if app_map.contains_key(&name) {
                 "appstore".to_string()
+            } else if agent_projects.contains(&name) {
+                "agent".to_string()
             } else {
                 "manual".to_string()
             },

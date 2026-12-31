@@ -54,7 +54,7 @@ pub async fn agents_list(
     State(state): State<AppState>,
     _user: AuthUser,
 ) -> AppResult<Json<Vec<Agent>>> {
-    Ok(Json(agent::list(&state.db).await?))
+    Ok(Json(agent::list(&state.db, &state.config.data_dir).await?))
 }
 
 pub async fn agents_create(
@@ -62,13 +62,7 @@ pub async fn agents_create(
     _user: AuthUser,
     Json(req): Json<AgentCreateRequest>,
 ) -> AppResult<Json<String>> {
-    let task_id = agent::spawn_create(
-        state.db.clone(),
-        state.config.data_dir.clone(),
-        state.tasks.clone(),
-        req,
-    )?;
-    Ok(Json(task_id))
+    Ok(Json(agent::create(&state.db, &state.config.data_dir, &state.tasks, &req).await?))
 }
 
 pub async fn agents_action(
@@ -76,8 +70,18 @@ pub async fn agents_action(
     _user: AuthUser,
     Path(id): Path<i64>,
     Json(req): Json<AgentActionRequest>,
+) -> AppResult<Json<String>> {
+    Ok(Json(
+        agent::action(&state.db, &state.config.data_dir, &state.tasks, id, &req.action).await?,
+    ))
+}
+
+pub async fn agents_remove(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(id): Path<i64>,
 ) -> AppResult<Json<()>> {
-    agent::action(&state.db, &state.config.data_dir, id, &req.action).await?;
+    agent::remove(&state.db, &state.config.data_dir, id).await?;
     Ok(Json(()))
 }
 
@@ -90,6 +94,7 @@ pub async fn agents_update_model(
     agent::update_model(
         &state.db,
         &state.config.data_dir,
+        &state.tasks,
         id,
         req.model_account_id,
         &req.model,
