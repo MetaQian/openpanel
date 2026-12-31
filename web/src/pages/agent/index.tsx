@@ -29,9 +29,8 @@ function StatusTag({ status }: { status: string }) {
   return <Tag color={m.color}>{m.text}</Tag>;
 }
 
-function AgentsTab() {
+function AgentsTab({ accounts }: { accounts: ModelAccount[] }) {
   const [items, setItems] = useState<Agent[]>([]);
-  const [accounts, setAccounts] = useState<ModelAccount[]>([]);
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -49,9 +48,7 @@ function AgentsTab() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [list, accs] = await Promise.all([agentApi.list(), agentApi.modelAccounts()]);
-      setItems(list);
-      setAccounts(accs);
+      setItems(await agentApi.list());
     } catch {
       // 已提示
     } finally {
@@ -345,29 +342,19 @@ function AgentsTab() {
   );
 }
 
-function AccountsTab() {
-  const [items, setItems] = useState<ModelAccount[]>([]);
-  const [loading, setLoading] = useState(false);
+function AccountsTab({
+  accounts,
+  reload,
+}: {
+  accounts: ModelAccount[];
+  reload: () => Promise<void>;
+}) {
+  const loading = false;
   const [modalOpen, setModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<ModelAccount | null>(null);
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
   const [fetchingModels, setFetchingModels] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setItems(await agentApi.modelAccounts());
-    } catch {
-      // 已提示
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const openEdit = (r: ModelAccount) => {
     setEditTarget(r);
@@ -397,7 +384,7 @@ function AccountsTab() {
       });
       message.success('已保存');
       setModalOpen(false);
-      void load();
+      void reload();
     } catch {
       // 已提示
     } finally {
@@ -409,7 +396,7 @@ function AccountsTab() {
     try {
       await agentApi.modelAccountRemove(r.id);
       message.success('已删除');
-      void load();
+      void reload();
     } catch {
       // 已提示
     }
@@ -491,13 +478,13 @@ function AccountsTab() {
         >
           新增账号
         </Button>
-        <Button onClick={() => void load()}>刷新</Button>
+        <Button onClick={() => void reload()}>刷新</Button>
       </Space>
       <Table<ModelAccount>
         rowKey="id"
         loading={loading}
         columns={columns}
-        dataSource={items}
+        dataSource={accounts}
         pagination={false}
         locale={{ emptyText: '暂无模型账号' }}
       />
@@ -557,6 +544,17 @@ function AccountsTab() {
 }
 
 export default function AgentPage() {
+  const [accounts, setAccounts] = useState<ModelAccount[]>([]);
+  const reloadAccounts = useCallback(async () => {
+    try {
+      setAccounts(await agentApi.modelAccounts());
+    } catch {
+      // 已提示
+    }
+  }, []);
+  useEffect(() => {
+    void reloadAccounts();
+  }, [reloadAccounts]);
   return (
     <div>
       <div className="page-header">
@@ -566,8 +564,12 @@ export default function AgentPage() {
       </div>
       <Tabs
         items={[
-          { key: 'agents', label: '智能体', children: <AgentsTab /> },
-          { key: 'accounts', label: '模型账号', children: <AccountsTab /> },
+          { key: 'agents', label: '智能体', children: <AgentsTab accounts={accounts} /> },
+          {
+            key: 'accounts',
+            label: '模型账号',
+            children: <AccountsTab accounts={accounts} reload={reloadAccounts} />,
+          },
         ]}
       />
     </div>
