@@ -1,7 +1,7 @@
-//! 智能体管理：容器化智能体应用（首批模板 OpenClaw）
+//! 智能体管理：容器化智能体应用（OpenClaw / Hermes Agent）
 //!
 //! - 项目落在编排目录 data_dir/compose/agent-<name>，由编排服务统一管理生命周期
-//! - 本模块负责：智能体元数据、openclaw.json 生成与同步、ufw 访问白名单
+//! - 本模块负责：智能体元数据、模型配置生成与同步、ufw 访问白名单
 //! - 允许访问地址通过 ufw 源地址规则强制（ufw 未激活时跳过并警告）
 
 use std::path::{Path, PathBuf};
@@ -65,8 +65,30 @@ fn slug(s: &str) -> String {
     out.trim_matches('-').to_string()
 }
 
-fn compose_yaml() -> String {
-    r#"services:
+fn compose_yaml(template: &str) -> String {
+    match template {
+        "hermes" => r#"services:
+  hermes-agent:
+    image: ${IMAGE}
+    restart: unless-stopped
+    environment:
+      HERMES_HOME: /opt/data
+      HERMES_UID: "1000"
+      HERMES_GID: "1000"
+      HERMES_DASHBOARD: "1"
+      HERMES_DASHBOARD_HOST: "0.0.0.0"
+      HERMES_DASHBOARD_PORT: "9119"
+      HERMES_DASHBOARD_BASIC_AUTH_USERNAME: ${AUTH_USER}
+      HERMES_DASHBOARD_BASIC_AUTH_PASSWORD: ${AUTH_PASSWORD}
+      TERM: xterm-256color
+    volumes:
+      - ${DATA_DIR}:/opt/data
+      - /etc/localtime:/etc/localtime
+    ports:
+      - "${WEBUI_PORT}:9119"
+"#
+.to_string(),
+        _ => r#"services:
   openclaw-gateway:
     image: ${IMAGE}
     environment:
@@ -90,11 +112,48 @@ fn compose_yaml() -> String {
     extra_hosts:
       - "host.docker.internal:host-gateway"
 "#
-.to_string()
+.to_string(),
+    }
 }
 
-/// OpenClaw 镜像地址：配置了 ghcr 镜像加速时用镜像前缀
-async fn agent_image(version: &str) -> AppResult<String> {
+/// Hermes 配置（model + providers）。直接写入 HERMES_HOME，避免单文件 bind mount
+/// 阻断容器内的配置迁移与原子替换。
+async fn write_hermes_config(dir: &Path, account: Option<(&str, &str, &str, &str)>) -> AppResult<()> {
+    let mut text = String::from("model:\n  provider: auto\n");
+    if let Some((slug, base_url, api_key, model)) = account {
+        let provider = yaml_scalar(slug);
+        text.push_str(&format!("model:\n  provider: {provider}\n"));
+        text.push_str(&format!("  default: {}\n", yaml_scalar(model)));
+        text.push_str(&format!("  base_url: {}\n", yaml_scalar(base_url)));
+        text.push_str(&format!("providers:\n  {provider}:\n"));
+        text.push_str(&format!("    base_url: {}\n", yaml_scalar(base_url)));
+        text.push_str(&format!("    api_key: {}\n", yaml_scalar(api_key)));
+        text.push_str("    api_mode: chat_completions\n");
+    }
+    let path = dir.join("data").join("config.yaml");
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    tokio::fs::write(&path, text).await?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).await?;
+    }
+    Ok(())
+}
+
+fn yaml_scalar(value: &str) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| {
+        format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+    })
+}
+
+/// 智能体镜像地址：OpenClaw 走 ghcr（可配镜像加速），Hermes 走 Docker Hub
+async fn agent_image(template: &str, version: &str) -> AppResult<String> {
+    if template == "hermes" {
+        return Ok(format!("1panel/hermes-agent:{version}"));
+    }
     let mirror = crate::config::Config::load()
         .ok()
         .and_then(|c| c.ghcr_mirror.clone())
@@ -269,6 +328,7 @@ pub async fn list(pool: &SqlitePool, data_dir: &Path) -> AppResult<Vec<Agent>> {
                 Some(_) => "stopped".to_string(),
                 None => "missing".to_string(),
             };
+            let container = container_name_for(&r.name, &r.template);
             Agent {
                 id: r.id,
                 name: r.name.clone(),
@@ -282,10 +342,18 @@ pub async fn list(pool: &SqlitePool, data_dir: &Path) -> AppResult<Vec<Agent>> {
                 backup_model: r.backup_model,
                 created_at: r.created_at,
                 status,
-                container: format!("{}-openclaw-gateway-1", project_name(&r.name)),
+                container,
             }
         })
         .collect())
+}
+
+fn container_name_for(name: &str, template: &str) -> String {
+    format!(
+        "{}-{}-1",
+        project_name(name),
+        if template == "hermes" { "hermes-agent" } else { "openclaw-gateway" }
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -309,11 +377,16 @@ pub async fn create(
             "名称仅支持小写字母、数字与 -（不超过 63 位）".into(),
         ));
     }
-    if req.template != "openclaw" {
+    if req.template != "openclaw" && req.template != "hermes" {
         return Err(AppError::BadRequest(format!("暂不支持的模板: {}", req.template)));
     }
     if req.webui_port == 0 || req.webui_port > 65535 {
         return Err(AppError::BadRequest("端口不合法".into()));
+    }
+    if req.webui_port == 80 || req.webui_port == 443 {
+        return Err(AppError::BadRequest(
+            "端口 80/443 为网站功能保留端口，智能体不可占用".into(),
+        ));
     }
     if process::port_conflict(req.webui_port, "0.0.0.0").is_some() {
         return Err(AppError::BadRequest(format!("端口 {} 已被占用", req.webui_port)));
@@ -325,52 +398,94 @@ pub async fn create(
     if exists.0 > 0 {
         return Err(AppError::BadRequest("智能体名称已存在".into()));
     }
-    let image = agent_image(&req.version).await?;
+    let image = agent_image(&req.template, &req.version).await?;
     let token: String = {
         const HEX: &[u8] = b"0123456789abcdef";
         let mut rb = [0u8; 32];
         rand::rng().fill_bytes(&mut rb);
         rb.iter().map(|x| HEX[(*x % 16) as usize] as char).collect()
     };
-    // 模型账号 → openclaw.json
-    if let Some(mid) = req.model_account_id {
-        let acct = model_account::get(pool, mid).await?;
-        let provider_slug = slug(&acct.name);
-        let models: Vec<String> = serde_json::from_str(&acct.models).unwrap_or_default();
-        let pick = if !req.model.trim().is_empty() {
-            req.model.trim().to_string()
-        } else if models.is_empty() {
-            return Err(AppError::BadRequest(
-                "模型账号没有模型列表且未指定模型".into(),
-            ));
+    // 模型账号 → 模板配置文件
+    let account_info: Option<(String, String, String, String)> =
+        if let Some(mid) = req.model_account_id {
+            let acct = model_account::get(pool, mid).await?;
+            let provider_slug = slug(&acct.name);
+            let models: Vec<String> = serde_json::from_str(&acct.models).unwrap_or_default();
+            let pick = if !req.model.trim().is_empty() {
+                req.model.trim().to_string()
+            } else if models.is_empty() {
+                return Err(AppError::BadRequest(
+                    "模型账号没有模型列表且未指定模型".into(),
+                ));
+            } else {
+                models[0].clone()
+            };
+            Some((provider_slug, acct.base_url.clone(), acct.api_key.clone(), pick))
         } else {
-            models[0].clone()
+            None
         };
-        let dir = agent_dir(data_dir, &name);
-        tokio::fs::create_dir_all(dir.join("config")).await?;
-        write_openclaw_config(
-            &dir,
-            &provider_slug,
-            &acct.base_url,
-            &acct.api_key,
-            &models,
-            Some(&format!("{provider_slug}/{pick}")),
-        )
-        .await?;
+    if req.template == "hermes" && account_info.is_none() {
+        return Err(AppError::BadRequest(
+            "Hermes Agent 创建时需要选择模型账号".into(),
+        ));
     }
     let dir = agent_dir(data_dir, &name);
-    tokio::fs::create_dir_all(dir.join("workspace")).await?;
+    if req.template != "hermes" {
+        tokio::fs::create_dir_all(dir.join("config")).await?;
+    }
+    match req.template.as_str() {
+        "hermes" => {
+            let account_ref = account_info.as_ref().map(|(slug, base, key, model)| {
+                (slug.as_str(), base.as_str(), key.as_str(), model.as_str())
+            });
+            write_hermes_config(&dir, account_ref).await?;
+        }
+        _ => {
+            if let (Some(mid), Some((provider_slug, base, key, pick))) =
+                (req.model_account_id, &account_info)
+            {
+                let acct = model_account::get(pool, mid).await?;
+                let models: Vec<String> = serde_json::from_str(&acct.models).unwrap_or_default();
+                write_openclaw_config(
+                    &dir,
+                    provider_slug,
+                    base,
+                    key,
+                    &models,
+                    Some(&format!("{provider_slug}/{pick}")),
+                )
+                .await?;
+            }
+        }
+    }
+    if req.template == "hermes" {
+        // 1Panel Hermes 镜像的 gateway 启动脚本固定进入 HERMES_HOME/workspace。
+        let _ = tokio::fs::create_dir_all(dir.join("data").join("workspace")).await;
+    } else {
+        let _ = tokio::fs::create_dir_all(dir.join("workspace")).await;
+    }
     let addrs_json = serde_json::to_string(&req.allow_addresses).unwrap_or_else(|_| "[]".into());
-    let env_content = format!(
-        "VERSION={version}\nIMAGE={image}\nWEBUI_PORT={port}\nGATEWAY_TOKEN={token}\nCONFIG_DIR={config}\nWORKSPACE_DIR={workspace}\nTZ=Asia/Shanghai\n",
-        version = req.version,
-        image = image,
-        port = req.webui_port,
-        config = dir.join("config").display(),
-        workspace = dir.join("workspace").display(),
-    );
+    let env_content = if req.template == "hermes" {
+        format!(
+            "VERSION={version}\nIMAGE={image}\nWEBUI_PORT={port}\nAUTH_USER=admin\nAUTH_PASSWORD={token}\nDATA_DIR={data}\nTZ=Asia/Shanghai\n",
+            version = req.version,
+            image = image,
+            port = req.webui_port,
+            token = token,
+            data = dir.join("data").display(),
+        )
+    } else {
+        format!(
+            "VERSION={version}\nIMAGE={image}\nWEBUI_PORT={port}\nGATEWAY_TOKEN={token}\nCONFIG_DIR={config}\nWORKSPACE_DIR={workspace}\nTZ=Asia/Shanghai\n",
+            version = req.version,
+            image = image,
+            port = req.webui_port,
+            config = dir.join("config").display(),
+            workspace = dir.join("workspace").display(),
+        )
+    };
     tokio::fs::write(dir.join(".env"), env_content).await?;
-    tokio::fs::write(dir.join("docker-compose.yml"), compose_yaml()).await?;
+    tokio::fs::write(dir.join("docker-compose.yml"), compose_yaml(&req.template)).await?;
     // OpenClaw 容器以 uid 1000(node) 运行，宿主目录需属主匹配
     let _ = tokio::process::Command::new("chown")
         .args(["-R", "1000:1000"])
@@ -379,9 +494,10 @@ pub async fn create(
         .await;
     sqlx::query(
         "INSERT INTO agents (name, template, version, webui_port, gateway_token, allow_addresses, model_account_id, model, backup_model, applied_allowlist)
-         VALUES (?, 'openclaw', ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&name)
+    .bind(&req.template)
     .bind(&req.version)
     .bind(req.webui_port as i64)
     .bind(&token)
@@ -483,7 +599,31 @@ pub async fn sync_model_config(pool: &SqlitePool, data_dir: &Path, row: &Row) ->
     let acct = model_account::get(pool, acct_id).await?;
     let provider_slug = slug(&acct.name);
     let models: Vec<String> = serde_json::from_str(&acct.models).unwrap_or_default();
+    let pick = if !row.model.trim().is_empty() {
+        row.model.trim().to_string()
+    } else {
+        models.first().cloned().unwrap_or_default()
+    };
     let dir = agent_dir(data_dir, &row.name);
+    if row.template == "hermes" {
+        let account_ref = if pick.is_empty() {
+            None
+        } else {
+            Some((
+                provider_slug.as_str(),
+                acct.base_url.as_str(),
+                acct.api_key.as_str(),
+                pick.as_str(),
+            ))
+        };
+        write_hermes_config(&dir, account_ref).await?;
+        let _ = tokio::process::Command::new("chown")
+            .args(["-R", "1000:1000"])
+            .arg(dir.join("config"))
+            .status()
+            .await;
+        return Ok(());
+    }
     let cfg_path = dir.join("config").join("openclaw.json");
     let mut cfg: serde_json::Value = tokio::fs::read_to_string(&cfg_path)
         .await
@@ -497,11 +637,6 @@ pub async fn sync_model_config(pool: &SqlitePool, data_dir: &Path, row: &Row) ->
         "api": "openai-completions",
         "models": models.iter().map(|m| json!({ "id": m, "name": m })).collect::<Vec<_>>(),
     });
-    let pick = if !row.model.trim().is_empty() {
-        row.model.trim().to_string()
-    } else {
-        models.first().cloned().unwrap_or_default()
-    };
     if !pick.is_empty() {
         let mut model_cfg = json!({ "primary": format!("{provider_slug}/{pick}") });
         if !row.backup_model.trim().is_empty() {
@@ -559,4 +694,43 @@ pub async fn update_model(
     );
     tracing::info!("智能体 {} 模型配置已更新", row.name);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hermes_compose_enables_dashboard_and_uses_data_volume() {
+        let yaml = compose_yaml("hermes");
+        assert!(yaml.contains("HERMES_DASHBOARD: \"1\""));
+        assert!(yaml.contains("${DATA_DIR}:/opt/data"));
+        assert!(!yaml.contains("/etc/hermes/config.yaml"));
+    }
+
+    #[tokio::test]
+    async fn hermes_config_writes_model_and_provider_schema() {
+        let dir = std::env::temp_dir().join(format!(
+            "openpanel-agent-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        write_hermes_config(
+            &dir,
+            Some(("test-provider", "https://example.com/v1", "sk-test", "test-model")),
+        )
+        .await
+        .unwrap();
+        let text = tokio::fs::read_to_string(dir.join("data").join("config.yaml"))
+            .await
+            .unwrap();
+        assert!(text.contains("provider: \"test-provider\""));
+        assert!(text.contains("default: \"test-model\""));
+        assert!(text.contains("base_url: \"https://example.com/v1\""));
+        assert!(text.contains("api_key: \"sk-test\""));
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
 }

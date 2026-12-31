@@ -36,6 +36,7 @@ function AgentsTab({ accounts }: { accounts: ModelAccount[] }) {
   const [taskId, setTaskId] = useState<string | null>(null);
   const [form] = Form.useForm();
   const [creating, setCreating] = useState(false);
+  const selectedTemplate = Form.useWatch('template', form);
   const selectedAccount = Form.useWatch('modelAccountId', form);
   const accountModels = accounts.find((a) => a.id === selectedAccount)?.models ?? [];
   const [modelTarget, setModelTarget] = useState<Agent | null>(null);
@@ -66,7 +67,7 @@ function AgentsTab({ accounts }: { accounts: ModelAccount[] }) {
     try {
       const id = await agentApi.create({
         name: v.name.trim(),
-        template: 'openclaw',
+        template: v.template || 'openclaw',
         version: (v.version || 'latest').trim(),
         webuiPort: v.webuiPort,
         allowAddresses: String(v.allowAddresses || '')
@@ -147,7 +148,11 @@ function AgentsTab({ accounts }: { accounts: ModelAccount[] }) {
       dataIndex: 'name',
       render: (v: string) => <span style={{ fontFamily: 'monospace' }}>{v}</span>,
     },
-    { title: '模板', dataIndex: 'template', render: (v: string) => <Tag>{v}</Tag> },
+    {
+      title: '模板',
+      dataIndex: 'template',
+      render: (v: string) => <Tag>{v === 'hermes' ? 'Hermes Agent' : 'OpenClaw'}</Tag>,
+    },
     { title: '版本', dataIndex: 'version' },
     { title: '状态', dataIndex: 'status', render: (v: string) => <StatusTag status={v} /> },
     {
@@ -160,11 +165,11 @@ function AgentsTab({ accounts }: { accounts: ModelAccount[] }) {
       ),
     },
     {
-      title: '访问令牌',
+      title: '访问凭据',
       dataIndex: 'gatewayToken',
-      render: (t: string) => (
+      render: (t: string, a) => (
         <Typography.Text copyable={{ text: t }} style={{ fontFamily: 'monospace', fontSize: 12 }}>
-          {t.slice(0, 8)}…
+          {a.template === 'hermes' ? `admin / ${t.slice(0, 8)}…` : `${t.slice(0, 8)}…`}
         </Typography.Text>
       ),
     },
@@ -224,7 +229,7 @@ function AgentsTab({ accounts }: { accounts: ModelAccount[] }) {
         columns={columns}
         dataSource={items}
         pagination={false}
-        locale={{ emptyText: '暂无智能体，点击「创建智能体」开始（模板：OpenClaw）' }}
+        locale={{ emptyText: '暂无智能体，点击「创建智能体」开始（模板：OpenClaw / Hermes Agent）' }}
       />
       <Modal
         title="创建智能体"
@@ -237,6 +242,20 @@ function AgentsTab({ accounts }: { accounts: ModelAccount[] }) {
         width={560}
       >
         <Form form={form} layout="vertical">
+          <Form.Item name="template" label="模板" initialValue="openclaw">
+            <Select
+              onChange={(v: string) =>
+                form.setFieldsValue({
+                  version: v === 'hermes' ? '1.1.2' : 'latest',
+                  webuiPort: v === 'hermes' ? 9119 : 18789,
+                })
+              }
+              options={[
+                { value: 'openclaw', label: 'OpenClaw' },
+                { value: 'hermes', label: 'Hermes Agent' },
+              ]}
+            />
+          </Form.Item>
           <Form.Item
             name="name"
             label="名称"
@@ -246,13 +265,14 @@ function AgentsTab({ accounts }: { accounts: ModelAccount[] }) {
             <Input placeholder="my-assistant" />
           </Form.Item>
           <Space.Compact block>
-            <Form.Item name="version" label="镜像版本" style={{ flex: 1 }}>
+            <Form.Item name="version" label="镜像版本" initialValue="latest" style={{ flex: 1 }}>
               <Input placeholder="latest" />
             </Form.Item>
             <Form.Item
               name="webuiPort"
               label="WebUI 端口"
               rules={[{ required: true, message: '请输入端口' }]}
+              initialValue={18789}
               style={{ flex: 1, marginLeft: 8 }}
             >
               <Input type="number" placeholder="18789" />
@@ -265,10 +285,21 @@ function AgentsTab({ accounts }: { accounts: ModelAccount[] }) {
           >
             <Input.TextArea rows={2} placeholder={'192.168.1.0/24\n1.2.3.4'} />
           </Form.Item>
-          <Form.Item name="modelAccountId" label="模型账号">
+          <Form.Item
+            name="modelAccountId"
+            label="模型账号"
+            rules={[
+              {
+                required: selectedTemplate === 'hermes',
+                message: 'Hermes Agent 需要选择模型账号',
+              },
+            ]}
+            extra={selectedTemplate === 'hermes' ? 'Hermes Agent 创建时必须关联一个模型账号' : '可选；创建后也可在列表中修改'}
+          >
             <Select
               allowClear
-              placeholder="选择模型账号（可选）"
+              placeholder={selectedTemplate === 'hermes' ? '请选择模型账号' : '选择模型账号（可选）'}
+              notFoundContent="暂无模型账号，请先到「模型账号」页创建"
               options={accounts.map((a) => ({ value: a.id, label: a.name }))}
             />
           </Form.Item>
