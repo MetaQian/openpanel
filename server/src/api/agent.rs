@@ -4,7 +4,8 @@ use axum::extract::{Path, State};
 use axum::Json;
 
 use crate::dto::{
-    Agent, AgentCreateRequest, AgentActionRequest, ModelAccount, ModelAccountUpsertRequest,
+    Agent, AgentActionRequest, AgentCreateRequest, FetchModelsRequest, ModelAccount,
+    ModelAccountUpsertRequest,
 };
 use crate::error::AppResult;
 use crate::middleware::auth::AuthUser;
@@ -36,6 +37,14 @@ pub async fn model_accounts_remove(
 ) -> AppResult<Json<()>> {
     model_account::remove(&state.db, id).await?;
     Ok(Json(()))
+}
+
+pub async fn model_accounts_fetch_models(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Json(req): Json<FetchModelsRequest>,
+) -> AppResult<Json<Vec<String>>> {
+    Ok(Json(model_account::fetch_models(&state.db, &req).await?))
 }
 
 // ---- 智能体 ----

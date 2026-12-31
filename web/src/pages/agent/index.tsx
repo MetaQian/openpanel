@@ -257,6 +257,7 @@ function AccountsTab() {
   const [editTarget, setEditTarget] = useState<ModelAccount | null>(null);
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
+  const [fetchingModels, setFetchingModels] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -316,6 +317,29 @@ function AccountsTab() {
       void load();
     } catch {
       // 已提示
+    }
+  };
+
+  const doFetchModels = async () => {
+    const v = form.getFieldsValue();
+    if (!v.baseUrl) {
+      message.warning('请先填写 Base URL');
+      return;
+    }
+    setFetchingModels(true);
+    try {
+      const models = await agentApi.fetchModels({
+        accountId: editTarget?.id,
+        provider: v.provider || 'openai',
+        baseUrl: v.baseUrl,
+        apiKey: v.apiKey || '',
+      });
+      form.setFieldsValue({ models: models.join('\n') });
+      message.success(`已获取 ${models.length} 个模型`);
+    } catch {
+      // 已提示
+    } finally {
+      setFetchingModels(false);
     }
   };
 
@@ -420,6 +444,14 @@ function AccountsTab() {
               autoComplete="new-password"
             />
           </Form.Item>
+          <Space style={{ marginBottom: 8 }}>
+            <Button loading={fetchingModels} onClick={() => void doFetchModels()}>
+              获取模型列表
+            </Button>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              按 Base URL / API Key 从供应商拉取
+            </Typography.Text>
+          </Space>
           <Form.Item name="models" label="模型列表" extra="每行一个模型 ID">
             <Input.TextArea rows={4} placeholder={'deepseek-chat\ndeepseek-reasoner'} />
           </Form.Item>

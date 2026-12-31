@@ -2,7 +2,7 @@
 
 use sqlx::SqlitePool;
 
-use crate::dto::{ModelAccount, ModelAccountUpsertRequest};
+use crate::dto::{FetchModelsRequest, ModelAccount, ModelAccountUpsertRequest};
 use crate::error::{AppError, AppResult};
 
 #[derive(sqlx::FromRow)]
@@ -120,4 +120,73 @@ pub async fn remove(pool: &SqlitePool, id: i64) -> AppResult<()> {
     }
     sqlx::query("DELETE FROM model_accounts WHERE id = ?").bind(id).execute(pool).await?;
     Ok(())
+}
+
+/// 从供应商接口拉取模型列表（OpenAI 兼容 /models 或 Ollama /api/tags）
+pub async fn fetch_models(pool: &SqlitePool, req: &FetchModelsRequest) -> AppResult<Vec<String>> {
+    let base = req.base_url.trim().trim_end_matches('/').to_string();
+    if base.is_empty() || !(base.starts_with("http://") || base.starts_with("https://")) {
+        return Err(AppError::BadRequest("base_url 需以 http:// 或 https:// 开头".into()));
+    }
+    let provider = if req.provider.trim().is_empty() {
+        "openai"
+    } else {
+        req.provider.trim()
+    };
+    let mut key = req.api_key.trim().to_string();
+    if key.is_empty() {
+        if let Some(id) = req.account_id {
+            let row = get(pool, id).await?;
+            key = row.api_key;
+        }
+    }
+    let url = if provider == "ollama" {
+        format!("{base}/api/tags")
+    } else {
+        format!("{base}/models")
+    };
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("客户端创建失败: {e}")))?;
+    let mut builder = client.get(&url);
+    if !key.is_empty() {
+        builder = builder.bearer_auth(&key);
+    }
+    let resp = builder
+        .send()
+        .await
+        .map_err(|e| AppError::BadRequest(format!("请求模型列表失败: {e}")))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(AppError::BadRequest(format!(
+            "供应商返回 {status}，请检查地址与密钥"
+        )));
+    }
+    let value: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|_| AppError::BadRequest("供应商响应不是合法 JSON".into()))?;
+    let mut models: Vec<String> = Vec::new();
+    if provider == "ollama" {
+        if let Some(arr) = value["models"].as_array() {
+            for m in arr {
+                if let Some(name) = m["name"].as_str() {
+                    models.push(name.to_string());
+                }
+            }
+        }
+    } else if let Some(arr) = value["data"].as_array() {
+        for m in arr {
+            if let Some(id) = m["id"].as_str() {
+                models.push(id.to_string());
+            }
+        }
+    }
+    models.sort();
+    models.dedup();
+    if models.is_empty() {
+        return Err(AppError::BadRequest("供应商未返回任何模型".into()));
+    }
+    Ok(models)
 }

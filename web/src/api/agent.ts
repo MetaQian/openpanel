@@ -11,6 +11,12 @@ export const agentApi = {
     models: string[];
   }) => api.post<void>('/model-accounts', body),
   modelAccountRemove: (id: number) => api.del<void>(`/model-accounts/${id}`),
+  fetchModels: (body: {
+    accountId?: number;
+    provider: string;
+    baseUrl: string;
+    apiKey: string;
+  }) => api.post<string[]>('/model-accounts/fetch-models', body),
   list: () => api.get<Agent[]>('/agents'),
   create: (body: {
     name: string;

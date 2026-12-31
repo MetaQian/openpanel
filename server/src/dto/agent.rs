@@ -86,3 +86,16 @@ fn default_version() -> String {
 pub struct AgentActionRequest {
     pub action: String,
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchModelsRequest {
+    /// 编辑场景：apiKey 留空时回落到已存账号的 key
+    #[serde(default)]
+    pub account_id: Option<i64>,
+    #[serde(default)]
+    pub provider: String,
+    pub base_url: String,
+    #[serde(default)]
+    pub api_key: String,
+}

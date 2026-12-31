@@ -88,6 +88,7 @@ pub fn router(state: AppState) -> Router {
         .route("/system/disks", get(system::disks))
         .route("/system/restart", post(system::restart))
         .route("/model-accounts", get(agent::model_accounts_list).post(agent::model_accounts_upsert))
+        .route("/model-accounts/fetch-models", post(agent::model_accounts_fetch_models))
         .route("/model-accounts/{id}", axum::routing::delete(agent::model_accounts_remove))
         .route("/agents", get(agent::agents_list).post(agent::agents_create))
         .route("/agents/{id}/action", post(agent::agents_action))
